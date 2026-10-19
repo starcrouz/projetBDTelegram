@@ -168,21 +168,33 @@ h1 {font-size:1.15rem;color:#60a5fa;flex:0 0 auto;white-space:nowrap; margin-rig
   background: linear-gradient(145deg, #24344d, #131d31) !important;
 }
 .card-next-icon {
-  width: 52px;
-  height: 52px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: linear-gradient(135deg, #4f46e5, #06b6d4);
   display: flex;
   align-items: center;
   justify-content: center;
   color: white;
-  font-size: 22px;
+  font-size: 24px;
   box-shadow: 0 4px 14px rgba(79, 70, 229, 0.45);
-  margin-bottom: 12px;
-  transition: transform 0.25s ease;
+  margin-bottom: 14px;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
 .card-next-page:hover .card-next-icon {
   transform: scale(1.12);
+  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.6);
+}
+.card-next-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+  text-align: center;
+  letter-spacing: 0.3px;
+  transition: color 0.2s ease;
+}
+.card-next-page:hover .card-next-title {
+  color: #38bdf8;
 }
 
 /* Switch toggle */
@@ -503,11 +515,36 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     </div>
 </div>
 
+<!-- Modal Confirmer Exclusion -->
+<div class="modal-overlay" id="exclude-confirm-modal" onclick="closeModal('exclude-confirm-modal')">
+    <div class="modal-content" onclick="event.stopPropagation()" style="max-width:480px; width:92%;">
+        <div class="modal-hdr">
+            <h2 style="color:#ef4444; margin:0; display:flex; align-items:center; gap:8px;">🚫 Exclure une série</h2>
+            <button class="modal-close" onclick="closeModal('exclude-confirm-modal')">&times;</button>
+        </div>
+        <div style="margin: 14px 0 10px 0; font-size:13px; color:#cbd5e1; line-height:1.5;">
+            Série ou mot-clé à exclure définitivement des scans :<br>
+            <span style="font-size:11px; color:#94a3b8;">(Exclut automatiquement avec ou sans tirets/underscores)</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+            <input type="text" id="exclude-modal-input" style="width:100%; font-size:14px; padding:10px 12px; border-radius:6px; border:1px solid #475569; background:#0f172a; color:white;" onkeydown="if(event.key==='Enter') confirmExcludeFromModal()">
+            <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
+                <button class="btn" style="background:#334155; color:#cbd5e1; border:none; padding:8px 16px;" onclick="closeModal('exclude-confirm-modal')">Annuler</button>
+                <button class="btn btn-primary" style="background:#ef4444; border-color:#dc2626; padding:8px 16px; font-weight:600;" onclick="confirmExcludeFromModal()">🚫 Exclure</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Modal Downloads -->
 <div class="modal-overlay" id="downloads-modal" onclick="closeModal('downloads-modal')">
     <div class="modal-content" onclick="event.stopPropagation()" style="max-width:800px;">
         <div class="modal-hdr">
-            <h2>📥 Gestion des Téléchargements</h2>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <h2 style="margin:0;">📥 Gestion des Téléchargements</h2>
+                <button class="btn" style="background:#2563eb; color:white; border:none; padding:4px 9px; font-size:11px;" onclick="savePersistentQueue(false)" title="Sauvegarder la file et les téléchargements en cours sur le disque pour faire évoluer le code sans perte">💾 Sauvegarder</button>
+                <button class="btn" style="background:#475569; color:white; border:none; padding:4px 9px; font-size:11px;" onclick="loadPersistentQueue(true)" title="Restaurer la liste sauvegardée depuis le disque">📂 Restaurer</button>
+            </div>
             <button class="modal-close" onclick="closeModal('downloads-modal')">&times;</button>
         </div>
         <div style="display:flex; gap:20px; height:450px;">
@@ -580,6 +617,141 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     let searchSkipCount = 0;
     let currentWebSocket = null;
     
+    function showToast(message, type = 'info') {
+        let toast = document.getElementById('app-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'app-toast';
+            document.body.appendChild(toast);
+        }
+        let icon = 'ℹ️';
+        let borderColor = 'rgba(56, 189, 248, 0.4)';
+        let bg = '#0f172a';
+        if (type === 'danger' || type === 'error') {
+            icon = '🚫';
+            borderColor = 'rgba(239, 68, 68, 0.5)';
+            bg = '#1e1b2e';
+        } else if (type === 'success') {
+            icon = '✅';
+            borderColor = 'rgba(34, 197, 94, 0.5)';
+            bg = '#064e3b';
+        } else if (type === 'warning') {
+            icon = '⚠️';
+            borderColor = 'rgba(245, 158, 11, 0.5)';
+            bg = '#2a1e05';
+        }
+        toast.style.cssText = `
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            padding: 12px 20px;
+            border-radius: 8px;
+            background: ${bg};
+            color: #f8fafc;
+            font-size: 13px;
+            font-weight: 500;
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5);
+            border: 1px solid ${borderColor};
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+            opacity: 0;
+            transform: translateY(12px);
+            pointer-events: none;
+        `;
+        toast.innerHTML = `<span style="font-size:16px;">${icon}</span> <span>${message}</span>`;
+        requestAnimationFrame(() => {
+            toast.style.opacity = '1';
+            toast.style.transform = 'translateY(0)';
+        });
+        if (window._toastTimeout) clearTimeout(window._toastTimeout);
+        window._toastTimeout = setTimeout(() => {
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateY(12px)';
+        }, 4000);
+    }
+
+    function savePersistentQueue(silent = true) {
+        const itemsToSave = [];
+        const seenIds = new Set();
+        
+        // 1. Panier en attente
+        downloadQueue.forEach(q => {
+            if (!seenIds.has(q.message_id)) {
+                itemsToSave.push({
+                    message_id: q.message_id,
+                    channel: q.channel,
+                    filename: q.filename,
+                    to_read: !!q.to_read
+                });
+                seenIds.add(q.message_id);
+            }
+        });
+
+        // 2. Téléchargements en cours non terminés
+        Object.keys(downloadsState).forEach(id => {
+            const mid = parseInt(id);
+            const ds = downloadsState[id];
+            if (!seenIds.has(mid) && ds && !ds.status.includes('✅') && !ds.status.includes('❌') && !ds.status.startsWith('Erreur')) {
+                itemsToSave.push({
+                    message_id: mid,
+                    channel: ds.channel || activeChannelId,
+                    filename: ds.filename,
+                    to_read: !!ds.to_read
+                });
+                seenIds.add(mid);
+            }
+        });
+
+        fetch('/api/queue', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({queue: itemsToSave})
+        }).then(r => r.json()).then(res => {
+            if (!silent) {
+                showToast(`💾 File sauvegardée (${itemsToSave.length} BD)`, 'success');
+            }
+        }).catch(err => {
+            if (!silent) showToast(`Erreur lors de la sauvegarde de la file`, 'error');
+        });
+    }
+
+    function loadPersistentQueue(notify = false) {
+        fetch('/api/queue').then(r => r.json()).then(res => {
+            const saved = res.queue || [];
+            if (saved.length > 0) {
+                let addedCount = 0;
+                saved.forEach(s => {
+                    if (!downloadQueue.some(q => q.message_id === s.message_id) && 
+                        (!downloadsState[s.message_id] || downloadsState[s.message_id].status.includes('✅') || downloadsState[s.message_id].status.includes('❌'))) {
+                        downloadQueue.push({
+                            message_id: s.message_id,
+                            channel: s.channel,
+                            filename: s.filename,
+                            to_read: !!s.to_read
+                        });
+                        if (s.to_read) toReadList.add(s.filename);
+                        addedCount++;
+                    }
+                });
+                if (addedCount > 0) {
+                    updateQueueIndicator();
+                    renderQueueList();
+                    if (DATA.length > 0) renderGrid(DATA);
+                    if (notify) {
+                        showToast(`📥 <b>${addedCount}</b> téléchargement(s) restauré(s) depuis la sauvegarde`, 'info');
+                    }
+                } else if (notify) {
+                    showToast(`Toutes les BD sauvegardées sont déjà présentes dans la file`, 'info');
+                }
+            } else if (notify) {
+                showToast(`Aucune file sauvegardée trouvée sur le disque`, 'info');
+            }
+        }).catch(e => console.error("Erreur chargement file:", e));
+    }
+
     function customConfirm(msg, showSaveOption = false) {
         return new Promise((resolve) => {
             const overlay = document.createElement('div');
@@ -725,6 +897,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         downloadQueue = [];
         updateQueueIndicator();
         renderQueueList();
+        savePersistentQueue(true);
         renderGrid(DATA);
     }
 
@@ -1011,6 +1184,9 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     // Connecter WebSocket Download (Update)
     function initDownloadSocket() {
         dlSocket = new WebSocket(`ws://${window.location.host}/api/downloads_ws`);
+        dlSocket.onopen = function() {
+            loadPersistentQueue(false);
+        };
         dlSocket.onmessage = function(event) {
             const msg = JSON.parse(event.data);
             if(!downloadsState[msg.message_id]) downloadsState[msg.message_id] = {filename: msg.filename || 'Fichier inconnu', status: 'En file d\'attente', current:0, total:0};
@@ -1087,6 +1263,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     }
 
     initDownloadSocket();
+    loadPersistentQueue(false);
     updateExclusionsCount();
 
     let appConfig = {};
@@ -1201,12 +1378,12 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         
         let chId = parseInt(rawVal);
         if (isNaN(chId)) {
-            alert("Veuillez saisir un identifiant numérique valide pour le canal (ex: -1001774120183)");
+            showToast("Veuillez saisir un identifiant numérique valide pour le canal (ex: -1001774120183)", "warning");
             return;
         }
         
         if (channelsList.some(c => c.id === chId)) {
-            alert("Ce canal est déjà présent dans la liste.");
+            showToast("Ce canal est déjà présent dans la liste.", "warning");
             return;
         }
         
@@ -2065,7 +2242,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({exclude_keywords: cleaned})
             }).then(() => {
-                alert(`Nettoyage terminé ! ${removedCount} variante(s) redondante(s) fusionnée(s).`);
+                showToast(`Nettoyage terminé ! ${removedCount} variante(s) redondante(s) fusionnée(s).`, 'success');
                 renderExclusionsModal();
                 updateExclusionsCount();
             });
@@ -2134,26 +2311,38 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             defaultVal = parts[0].trim();
         }
 
-        const val = prompt("Série ou mot-clé à exclure définitivement des scans :\n(Exclut automatiquement avec ou sans tirets/underscores)", defaultVal);
-        if(val && val.trim() !== "") {
-            const term = val.trim();
-            fetch('/api/config').then(r=>r.json()).then(c => {
-                const arr = c.exclude_keywords || [];
-                const normTerm = normalizeForMatching(term);
-                if(!arr.some(k => normalizeForMatching(k) === normTerm)) {
-                    arr.push(term);
-                    return fetch('/api/config', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({exclude_keywords: arr})
-                    });
-                }
-            }).then(() => {
-                filterGridByExclusions(term);
-                updateExclusionsCount();
-                alert(`🚫 '${term}' a été ajouté aux exclusions. Les BD correspondantes sont retirées.`);
-            });
-        }
+        const input = document.getElementById('exclude-modal-input');
+        if (input) input.value = defaultVal;
+        document.getElementById('exclude-confirm-modal').style.display = 'flex';
+        setTimeout(() => { if (input) { input.focus(); input.select(); } }, 50);
+    }
+
+    function confirmExcludeFromModal() {
+        const input = document.getElementById('exclude-modal-input');
+        if (!input) return;
+        const term = input.value.trim();
+        if (!term) return;
+
+        closeModal('exclude-confirm-modal');
+
+        fetch('/api/config').then(r=>r.json()).then(c => {
+            const arr = c.exclude_keywords || [];
+            const normTerm = normalizeForMatching(term);
+            if(!arr.some(k => normalizeForMatching(k) === normTerm)) {
+                arr.push(term);
+                return fetch('/api/config', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({exclude_keywords: arr})
+                });
+            }
+        }).then(() => {
+            filterGridByExclusions(term);
+            updateExclusionsCount();
+            showToast(`🚫 '<b>${term}</b>' a été ajouté aux exclusions. Les BD correspondantes sont retirées.`, 'danger');
+        }).catch(err => {
+            showToast(`Erreur lors de l'enregistrement de l'exclusion.`, 'error');
+        });
     }
 
     function toggleFilter(f) {
@@ -2251,19 +2440,15 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
       let nextCardHtml = '';
       if (currentView === 'scan' && document.getElementById('btn-scan-next').style.display !== 'none' && !currentSearchQuery) {
           nextCardHtml = `
-          <div class="card card-next-page" onclick="document.getElementById('btn-scan-next').click()" title="Scanner les BD plus anciennes">
+          <div class="card card-next-page" onclick="document.getElementById('btn-scan-next').click()" title="Charger la page suivante">
              <div class="card-next-icon">⏩</div>
-             <div style="font-size:15px; font-weight:700; color:#f8fafc; text-align:center;">Page Suivante</div>
-             <div style="font-size:12px; color:#94a3b8; margin-top:4px; text-align:center;">Scanner la suite du canal</div>
-             <div style="margin-top:14px; padding:4px 12px; background:rgba(99, 102, 241, 0.15); border:1px solid rgba(99, 102, 241, 0.35); border-radius:12px; font-size:11px; color:#a5b4fc; font-weight:600;">+ Charger la suite</div>
+             <div class="card-next-title">Page Suivante</div>
           </div>`;
       } else if (currentView === 'scan' && document.getElementById('btn-search-next').style.display !== 'none' && currentSearchQuery) {
           nextCardHtml = `
           <div class="card card-next-page" onclick="document.getElementById('btn-search-next').click()" title="Afficher les résultats suivants">
              <div class="card-next-icon" style="background:linear-gradient(135deg, #8b5cf6, #ec4899); box-shadow:0 4px 14px rgba(139, 92, 246, 0.45);">⏩</div>
-             <div style="font-size:15px; font-weight:700; color:#f8fafc; text-align:center;">Résultats Suivants</div>
-             <div style="font-size:12px; color:#94a3b8; margin-top:4px; text-align:center;">Continuer la recherche</div>
-             <div style="margin-top:14px; padding:4px 12px; background:rgba(139, 92, 246, 0.15); border:1px solid rgba(139, 92, 246, 0.35); border-radius:12px; font-size:11px; color:#c4b5fd; font-weight:600;">+ Charger la suite</div>
+             <div class="card-next-title">Résultats Suivants</div>
           </div>`;
       }
       grid.innerHTML += nextCardHtml;
@@ -2354,6 +2539,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         });
         deselectAll();
         updateQueueIndicator();
+        savePersistentQueue(true);
         renderGrid(DATA);
     }
     
@@ -2370,12 +2556,13 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         }
         updateQueueIndicator();
         renderQueueList();
+        savePersistentQueue(true);
         renderGrid(DATA);
     }
     
     function startQueuedDownloads() {
         if (!dlSocket || dlSocket.readyState !== WebSocket.OPEN) {
-            alert("Erreur: WebSocket de téléchargement non connecté.");
+            showToast("Erreur: WebSocket de téléchargement non connecté.", "error");
             return;
         }
         if (downloadQueue.length === 0) return;
@@ -2398,6 +2585,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 to_read: d.to_read || false
             }));
         });
+        savePersistentQueue(true);
         if(document.getElementById('downloads-modal').style.display === 'flex') {
             renderDownloadsModal();
         }
@@ -2661,6 +2849,49 @@ async def save_selection(request: Request):
     selection_path = os.path.join(PROJECT_DIR, "selection.json")
     with open(selection_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=4, ensure_ascii=False)
+    return {"status": "ok"}
+
+QUEUE_FILE = os.path.join(PROJECT_DIR, "downloads_queue.json")
+
+def load_persistent_queue():
+    if os.path.exists(QUEUE_FILE):
+        try:
+            with open(QUEUE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return []
+    return []
+
+def save_persistent_queue(items):
+    try:
+        with open(QUEUE_FILE, "w", encoding="utf-8") as f:
+            json.dump(items, f, indent=4, ensure_ascii=False)
+    except Exception:
+        pass
+
+def remove_from_persistent_queue(msg_id):
+    try:
+        items = load_persistent_queue()
+        filtered = [it for it in items if int(it.get("message_id", 0)) != int(msg_id)]
+        if len(filtered) != len(items):
+            save_persistent_queue(filtered)
+    except Exception:
+        pass
+
+@app.get("/api/queue")
+async def get_queue_api():
+    return {"queue": load_persistent_queue()}
+
+@app.post("/api/queue")
+async def save_queue_api(request: Request):
+    data = await request.json()
+    items = data.get("queue", [])
+    save_persistent_queue(items)
+    return {"status": "ok", "count": len(items)}
+
+@app.delete("/api/queue")
+async def clear_queue_api():
+    save_persistent_queue([])
     return {"status": "ok"}
 
 @app.get("/api/everything")
@@ -2948,7 +3179,8 @@ async def scan_stream(websocket: WebSocket, continue_date: str = None, search_qu
                     await websocket.send_json({"type": "info", "message": f"Scan {channel_name} : {total_scanned} messages analysés..."})
                     
                 if message.photo:
-                    last_photo = message
+                    if not search_query:
+                        last_photo = message
                     continue
                     
                 if message.document:
@@ -2959,20 +3191,32 @@ async def scan_stream(websocket: WebSocket, continue_date: str = None, search_qu
                     filename, ext = _extract_filename_and_ext(message)
                     
                     cover = None
-                    if last_photo is not None:
-                        same_group = (message.grouped_id and message.grouped_id == last_photo.grouped_id)
-                        if same_group or (0 <= message.id - last_photo.id <= 5):
+                    if not search_query and last_photo is not None:
+                        same_group = (message.grouped_id and message.grouped_id == getattr(last_photo, 'grouped_id', None))
+                        if same_group or (1 <= message.id - last_photo.id <= 2):
                             cover = last_photo
                     
                     if cover is None:
                         try:
-                            context_msgs = await telegram_client.get_messages(entity, limit=4, offset_id=message.id, add_offset=-2)
-                            for c_msg in context_msgs:
-                                if c_msg.photo:
-                                    same_group = (message.grouped_id and message.grouped_id == c_msg.grouped_id)
-                                    if same_group or abs(message.id - c_msg.id) <= 5:
-                                        cover = c_msg
-                                        break
+                            # Rechercher la pochette parmi les messages adjacents
+                            # Ordre de priorité : id-1 (juste avant), id-2, id+1, id-3, id+2
+                            check_ids = [message.id - 1, message.id - 2, message.id + 1, message.id - 3, message.id + 2]
+                            nearby_msgs = await telegram_client.get_messages(entity, ids=check_ids)
+                            if nearby_msgs:
+                                if not isinstance(nearby_msgs, list):
+                                    nearby_msgs = [nearby_msgs]
+                                # 1. Priorité au même group_id (album Telegram)
+                                if message.grouped_id:
+                                    for c_msg in nearby_msgs:
+                                        if c_msg and getattr(c_msg, 'photo', None) and getattr(c_msg, 'grouped_id', None) == message.grouped_id:
+                                            cover = c_msg
+                                            break
+                                # 2. Sinon priorité par ordre chronologique naturel (id-1, id-2, id+1...)
+                                if cover is None:
+                                    for c_msg in nearby_msgs:
+                                        if c_msg and getattr(c_msg, 'photo', None):
+                                            cover = c_msg
+                                            break
                         except Exception:
                             pass
                                     
@@ -3271,6 +3515,7 @@ async def downloads_ws(websocket: WebSocket):
                     trigger_yacreader_update()
                     
                 await websocket.send_json({"type": "status", "message_id": msg_id, "status": "Terminé ✅"})
+                remove_from_persistent_queue(msg_id)
         except asyncio.CancelledError:
             await websocket.send_json({"type": "status", "message_id": msg_id, "status": "Annulé ❌"})
             if 'temp_file_path' in locals() and os.path.exists(temp_file_path):
