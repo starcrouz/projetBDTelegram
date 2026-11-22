@@ -22,6 +22,9 @@ app = FastAPI(title="BD Telegram Web UI")
 
 # Dossier du projet (racine)
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+os.chdir(PROJECT_DIR)
+if PROJECT_DIR not in sys.path:
+    sys.path.insert(0, PROJECT_DIR)
 
 # Variables globales
 current_process = None
@@ -41,17 +44,25 @@ async def lifespan(app: FastAPI):
         session_path = os.path.join(PROJECT_DIR, session_name)
         
         if api_id and api_hash:
-            telegram_client = TelegramClient(session_path, api_id, api_hash)
-            # Gestion du lock SQLite : on essaie de se connecter
-            try:
-                await telegram_client.connect()
-                print("TelegramClient connecté dans l'interface Web !")
-            except Exception as e:
-                print(f"Erreur de connexion Telegram : {e}")
-                telegram_client = None
+            # Gestion du lock SQLite : on réessaie plusieurs fois si la session est brièvement verrouillée au redémarrage
+            for attempt in range(5):
+                try:
+                    telegram_client = TelegramClient(session_path, api_id, api_hash)
+                    await telegram_client.connect()
+                    print("TelegramClient connecté dans l'interface Web !")
+                    break
+                except Exception as e:
+                    print(f"Erreur de connexion Telegram (tentative {attempt + 1}/5) : {e}")
+                    telegram_client = None
+                    await asyncio.sleep(1)
     
     yield
     
+    for t in list(active_download_tasks.values()):
+        try:
+            t.cancel()
+        except Exception:
+            pass
     if telegram_client:
         await telegram_client.disconnect()
         print("TelegramClient déconnecté.")
@@ -538,7 +549,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
 
 <!-- Modal Downloads -->
 <div class="modal-overlay" id="downloads-modal" onclick="closeModal('downloads-modal')">
-    <div class="modal-content" onclick="event.stopPropagation()" style="max-width:800px;">
+    <div class="modal-content" onclick="event.stopPropagation()" style="max-width:960px;">
         <div class="modal-hdr">
             <div style="display:flex; align-items:center; gap:10px;">
                 <h2 style="margin:0;">📥 Gestion des Téléchargements</h2>
@@ -547,15 +558,16 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             </div>
             <button class="modal-close" onclick="closeModal('downloads-modal')">&times;</button>
         </div>
-        <div style="display:flex; gap:20px; height:450px;">
+        <div style="display:flex; gap:20px; height:470px;">
             <!-- Colonne Panier -->
-            <div style="flex:1; display:flex; flex-direction:column; border-right:1px solid #334155; padding-right:15px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div style="flex:1; display:flex; flex-direction:column; border-right:1px solid #334155; padding-right:15px; min-width:0;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:6px; flex-wrap:wrap;">
                     <h3 style="font-size:14px; color:#38bdf8; margin:0;">🛒 À télécharger (<span id="modal-queue-count">0</span>)</h3>
-                    <div>
-                        <button id="btn-pause-queue" class="btn" style="background:#f59e0b; color:white; border:none; padding:4px 8px; margin-right:5px; display:none;" onclick="toggleQueuePause()">⏸️ Pause</button>
-                        <button id="btn-clear-queue" class="btn" style="background:#ef4444; color:white; border:none; padding:4px 8px; margin-right:5px; display:none;" onclick="clearQueue()">🗑️ Vider</button>
-                        <button id="btn-start-queue" class="btn" style="background:#22c55e; color:white; border:none; padding:4px 8px; display:none;" onclick="startQueuedDownloads()">🚀 Lancer Tout</button>
+                    <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
+                        <button id="btn-select-all-queue" class="btn" style="background:#334155; color:#e2e8f0; border:none; padding:4px 7px; font-size:11px; display:none;" onclick="toggleSelectAllQueue()" title="Tout cocher / décocher dans le panier">☑️ R.A.Z / Tout</button>
+                        <button id="btn-start-selected-queue" class="btn" style="background:#0284c7; color:white; border:none; padding:4px 8px; font-size:11px; display:none;" onclick="startSelectedQueuedDownloads()">▶️ Lancer sélection (0)</button>
+                        <button id="btn-start-queue" class="btn" style="background:#22c55e; color:white; border:none; padding:4px 8px; font-size:11px; display:none;" onclick="startQueuedDownloads()">🚀 Lancer Tout</button>
+                        <button id="btn-clear-queue" class="btn" style="background:#ef4444; color:white; border:none; padding:4px 8px; font-size:11px; display:none;" onclick="clearQueue()">🗑️ Vider</button>
                     </div>
                 </div>
                 <div id="queue-list" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
@@ -563,10 +575,11 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 </div>
             </div>
             <!-- Colonne En Cours -->
-            <div style="flex:1; display:flex; flex-direction:column; padding-left:5px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div style="flex:1; display:flex; flex-direction:column; padding-left:5px; min-width:0;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:6px; flex-wrap:wrap;">
                     <h3 style="font-size:14px; color:#38bdf8; margin:0;">⏳ En cours / Terminés <span id="dl-speed" style="font-size:0.8rem; color:#94a3b8; font-weight:normal;"></span></h3>
-                    <div style="display:flex; gap:6px;">
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button class="btn" style="background:#3b82f6; color:white; border:none; padding:4px 8px; font-size:11px;" onclick="returnWaitingDownloadsToQueue()" title="Annuler les téléchargements en attente et les remettre dans la colonne 'À télécharger' pour choisir lesquels lancer">⬅️ Remettre attentes au panier</button>
                         <button id="btn-pause-all-dl" class="btn" style="background:#f59e0b; color:white; border:none; padding:4px 8px; font-size:11px;" onclick="toggleAllDownloadsPause()">⏸️ Tout suspendre</button>
                         <button class="btn" style="background:#ef4444; color:white; border:none; padding:4px 8px; font-size:11px;" onclick="cancelAllDownloads()">Annuler actifs</button>
                     </div>
@@ -610,6 +623,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     let activeDownloadsCount = 0;
     let downloadsState = {};
     let downloadQueue = [];
+    let selectedQueueIds = new Set();
     let scanHistory = [];
     let lastScanDate = null;
     let lastTotalBytes = 0;
@@ -721,11 +735,47 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     function loadPersistentQueue(notify = false) {
         fetch('/api/queue').then(r => r.json()).then(res => {
             const saved = res.queue || [];
+            const activeServerIds = new Set((res.active_ids || []).map(id => parseInt(id)));
+            const savedById = {};
+            saved.forEach(s => { savedById[s.message_id] = s; });
+
+            // 1. Détecter les téléchargements dans downloadsState devenus orphelins après un redémarrage du serveur
+            let resumedCount = 0;
+            Object.keys(downloadsState).forEach(id => {
+                const mid = parseInt(id);
+                const d = downloadsState[id];
+                if (!d) return;
+                const isDone = d.status.includes('✅') || d.status.includes('❌') || d.status.startsWith('Annulé') || d.status.startsWith('Erreur');
+                if (!isDone && !activeServerIds.has(mid)) {
+                    const fallback = savedById[mid] || {};
+                    const ch = d.channel || fallback.channel || activeChannelId;
+                    if (dlSocket && dlSocket.readyState === WebSocket.OPEN && ch) {
+                        d.channel = ch;
+                        d.status = 'En file d\'attente...';
+                        d.current = 0;
+                        d.startTime = null;
+                        dlSocket.send(JSON.stringify({
+                            action: "download",
+                            message_id: mid,
+                            channel: ch,
+                            filename: d.filename || fallback.filename,
+                            to_read: !!(d.to_read || fallback.to_read)
+                        }));
+                        resumedCount++;
+                    } else {
+                        delete downloadsState[id];
+                    }
+                }
+            });
+
+            // 2. Restaurer les éléments sauvegardés qui ne sont ni dans le panier ni en cours de téléchargement actif
+            let addedCount = 0;
             if (saved.length > 0) {
-                let addedCount = 0;
                 saved.forEach(s => {
-                    if (!downloadQueue.some(q => q.message_id === s.message_id) && 
-                        (!downloadsState[s.message_id] || downloadsState[s.message_id].status.includes('✅') || downloadsState[s.message_id].status.includes('❌'))) {
+                    const d = downloadsState[s.message_id];
+                    const isFinishedOrInactive = !d || d.status.includes('✅') || d.status.includes('❌') || d.status.startsWith('Annulé') || d.status.startsWith('Erreur');
+                    if (!downloadQueue.some(q => q.message_id === s.message_id) && isFinishedOrInactive) {
+                        if (d) delete downloadsState[s.message_id];
                         downloadQueue.push({
                             message_id: s.message_id,
                             channel: s.channel,
@@ -736,18 +786,27 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                         addedCount++;
                     }
                 });
-                if (addedCount > 0) {
-                    updateQueueIndicator();
-                    renderQueueList();
-                    if (DATA.length > 0) renderGrid(DATA);
-                    if (notify) {
-                        showToast(`📥 <b>${addedCount}</b> téléchargement(s) restauré(s) depuis la sauvegarde`, 'info');
-                    }
-                } else if (notify) {
-                    showToast(`Toutes les BD sauvegardées sont déjà présentes dans la file`, 'info');
+            }
+
+            if (resumedCount > 0 || addedCount > 0) {
+                updateQueueIndicator();
+                updateGlobalDownloadIndicator();
+                renderQueueList();
+                if (document.getElementById('downloads-modal').style.display === 'flex') {
+                    renderDownloadsModal();
+                }
+                if (DATA.length > 0) renderGrid(DATA);
+                if (resumedCount > 0) {
+                    showToast(`🔄 <b>${resumedCount}</b> téléchargement(s) en attente relancé(s) sur le serveur`, 'success');
+                } else if (notify && addedCount > 0) {
+                    showToast(`📥 <b>${addedCount}</b> téléchargement(s) restauré(s) depuis la sauvegarde`, 'info');
                 }
             } else if (notify) {
-                showToast(`Aucune file sauvegardée trouvée sur le disque`, 'info');
+                if (saved.length > 0) {
+                    showToast(`Toutes les BD sauvegardées sont déjà actives dans la file`, 'info');
+                } else {
+                    showToast(`Aucune file sauvegardée trouvée sur le disque`, 'info');
+                }
             }
         }).catch(e => console.error("Erreur chargement file:", e));
     }
@@ -835,6 +894,14 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         const count = document.getElementById('modal-queue-count');
         const btnStart = document.getElementById('btn-start-queue');
         const btnClear = document.getElementById('btn-clear-queue');
+        const btnSelectAll = document.getElementById('btn-select-all-queue');
+        const btnStartSel = document.getElementById('btn-start-selected-queue');
+
+        // Nettoyer les IDs sélectionnés qui ne sont plus dans downloadQueue
+        const validIds = new Set(downloadQueue.map(q => q.message_id));
+        selectedQueueIds.forEach(id => {
+            if (!validIds.has(id)) selectedQueueIds.delete(id);
+        });
         
         if (downloadQueue.length > 0) {
             ind.innerHTML = `🛒 <b style="color:#38bdf8;">${downloadQueue.length} BD</b> en attente`;
@@ -842,15 +909,22 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             if(count) count.innerText = downloadQueue.length;
             if(btnStart) btnStart.style.display = 'inline-block';
             if(btnClear) btnClear.style.display = 'inline-block';
-            const btnPause = document.getElementById('btn-pause-queue');
-            if(btnPause) btnPause.style.display = 'inline-block';
+            if(btnSelectAll) btnSelectAll.style.display = 'inline-block';
+            if(btnStartSel) {
+                if (selectedQueueIds.size > 0) {
+                    btnStartSel.style.display = 'inline-block';
+                    btnStartSel.innerText = `▶️ Lancer sélection (${selectedQueueIds.size})`;
+                } else {
+                    btnStartSel.style.display = 'none';
+                }
+            }
         } else {
             ind.innerHTML = `<span style="color:#64748b;">🛒 À télécharger vide</span>`;
             if(count) count.innerText = "0";
             if(btnStart) btnStart.style.display = 'none';
             if(btnClear) btnClear.style.display = 'none';
-            const btnPause = document.getElementById('btn-pause-queue');
-            if(btnPause) btnPause.style.display = 'none';
+            if(btnSelectAll) btnSelectAll.style.display = 'none';
+            if(btnStartSel) btnStartSel.style.display = 'none';
         }
         if(document.getElementById('downloads-modal').style.display === 'flex') {
             renderQueueList();
@@ -990,6 +1064,14 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             btnWrap.style.marginLeft = '15px';
 
             if (isActive) {
+                const btnBackToCart = document.createElement('button');
+                btnBackToCart.className = 'btn';
+                btnBackToCart.style.cssText = 'background:#3b82f6; color:white; border:none; padding:4px 8px; cursor:pointer; font-size:11px;';
+                btnBackToCart.innerText = '⬅️';
+                btnBackToCart.title = 'Annuler et remettre dans la liste À télécharger';
+                btnBackToCart.onclick = () => returnSingleDownloadToQueue(id);
+                btnWrap.appendChild(btnBackToCart);
+
                 if (isPaused) {
                     const btnResume = document.createElement('button');
                     btnResume.className = 'btn';
@@ -1181,6 +1263,79 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         });
     }
 
+    function returnSingleDownloadToQueue(id) {
+        const mid = parseInt(id);
+        const d = downloadsState[id];
+        if (!d) return;
+        if (!downloadQueue.some(q => q.message_id === mid)) {
+            downloadQueue.unshift({
+                message_id: mid,
+                channel: d.channel || activeChannelId,
+                filename: d.filename,
+                to_read: !!d.to_read
+            });
+        }
+        delete downloadsState[id];
+        activeDownloadsCount = Math.max(0, activeDownloadsCount - 1);
+        if (dlSocket && dlSocket.readyState === WebSocket.OPEN) {
+            dlSocket.send(JSON.stringify({action: "return_to_cart", message_id: mid}));
+        }
+        updateQueueIndicator();
+        updateGlobalDownloadIndicator();
+        savePersistentQueue(true);
+        renderDownloadsModal();
+        if (DATA.length > 0) renderGrid(DATA);
+    }
+
+    function returnWaitingDownloadsToQueue() {
+        let movedCount = 0;
+        const idsToMove = [];
+        Object.keys(downloadsState).forEach(id => {
+            const d = downloadsState[id];
+            if (d && (d.status.includes("attente") || d.status.includes("pause"))) {
+                idsToMove.push(id);
+            }
+        });
+        if (idsToMove.length === 0) {
+            // S'il n'y a pas d'éléments uniquement en attente, remettre tous les actifs non terminés
+            Object.keys(downloadsState).forEach(id => {
+                const d = downloadsState[id];
+                if (d && !d.status.includes('✅') && !d.status.includes('❌') && !d.status.startsWith('Annulé') && !d.status.startsWith('Erreur')) {
+                    idsToMove.push(id);
+                }
+            });
+        }
+        idsToMove.forEach(id => {
+            const mid = parseInt(id);
+            const d = downloadsState[id];
+            if (!d) return;
+            if (!downloadQueue.some(q => q.message_id === mid)) {
+                downloadQueue.push({
+                    message_id: mid,
+                    channel: d.channel || activeChannelId,
+                    filename: d.filename,
+                    to_read: !!d.to_read
+                });
+            }
+            delete downloadsState[id];
+            activeDownloadsCount = Math.max(0, activeDownloadsCount - 1);
+            if (dlSocket && dlSocket.readyState === WebSocket.OPEN) {
+                dlSocket.send(JSON.stringify({action: "return_to_cart", message_id: mid}));
+            }
+            movedCount++;
+        });
+        if (movedCount > 0) {
+            updateQueueIndicator();
+            updateGlobalDownloadIndicator();
+            savePersistentQueue(true);
+            renderDownloadsModal();
+            if (DATA.length > 0) renderGrid(DATA);
+            showToast(`⬅️ <b>${movedCount}</b> BD remise(s) dans "À télécharger"`, 'info');
+        } else {
+            showToast(`Aucun téléchargement en attente à remettre au panier`, 'info');
+        }
+    }
+
     // Connecter WebSocket Download (Update)
     function initDownloadSocket() {
         dlSocket = new WebSocket(`ws://${window.location.host}/api/downloads_ws`);
@@ -1189,7 +1344,19 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         };
         dlSocket.onmessage = function(event) {
             const msg = JSON.parse(event.data);
-            if(!downloadsState[msg.message_id]) downloadsState[msg.message_id] = {filename: msg.filename || 'Fichier inconnu', status: 'En file d\'attente', current:0, total:0};
+            if (msg.type === "pause_state") {
+                isAllDownloadsPaused = !!msg.paused;
+                const btn = document.getElementById('btn-pause-all-dl');
+                if (btn) {
+                    btn.innerText = isAllDownloadsPaused ? '▶️ Tout reprendre' : '⏸️ Tout suspendre';
+                    btn.style.background = isAllDownloadsPaused ? '#0284c7' : '#f59e0b';
+                }
+                return;
+            }
+            if (msg.type === "returned_to_cart") {
+                return;
+            }
+            if(!downloadsState[msg.message_id]) downloadsState[msg.message_id] = {filename: msg.filename || 'Fichier inconnu', channel: msg.channel || activeChannelId, to_read: !!msg.to_read, status: 'En file d\'attente', current:0, total:0};
             
             if (msg.type === "status") {
                 downloadsState[msg.message_id].status = msg.status;
@@ -2560,23 +2727,64 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         renderGrid(DATA);
     }
     
-    function startQueuedDownloads() {
+    function toggleSelectAllQueue() {
+        if (downloadQueue.length === 0) return;
+        const allSelected = downloadQueue.every(q => selectedQueueIds.has(q.message_id));
+        if (allSelected) {
+            selectedQueueIds.clear();
+        } else {
+            downloadQueue.forEach(q => selectedQueueIds.add(q.message_id));
+        }
+        updateQueueIndicator();
+        renderQueueList();
+    }
+
+    function toggleQueueItemSelection(msg_id, checked) {
+        if (checked) {
+            selectedQueueIds.add(msg_id);
+        } else {
+            selectedQueueIds.delete(msg_id);
+        }
+        updateQueueIndicator();
+    }
+
+    function launchQueueItems(toProcess) {
         if (!dlSocket || dlSocket.readyState !== WebSocket.OPEN) {
             showToast("Erreur: WebSocket de téléchargement non connecté.", "error");
             return;
         }
-        if (downloadQueue.length === 0) return;
-        
-        const toProcess = [...downloadQueue];
-        downloadQueue = []; // clear queue immediately
+        if (!toProcess || toProcess.length === 0) return;
+
+        // S'assurer que la pause globale est désactivée quand on lance explicitement des téléchargements
+        if (isAllDownloadsPaused) {
+            isAllDownloadsPaused = false;
+            const btn = document.getElementById('btn-pause-all-dl');
+            if (btn) {
+                btn.innerText = '⏸️ Tout suspendre';
+                btn.style.background = '#f59e0b';
+            }
+        }
+        dlSocket.send(JSON.stringify({ action: "resume_all" }));
+
+        const processIds = new Set(toProcess.map(d => d.message_id));
+        downloadQueue = downloadQueue.filter(q => !processIds.has(q.message_id));
+        processIds.forEach(id => selectedQueueIds.delete(id));
+
         updateQueueIndicator();
         renderGrid(DATA);
-        
+
         activeDownloadsCount += toProcess.length;
         updateGlobalDownloadIndicator();
-        
+
         toProcess.forEach(d => {
-            downloadsState[d.message_id] = {filename: d.filename, channel: d.channel, to_read: d.to_read || false, status: 'En file d\'attente...', current:0, total:0};
+            downloadsState[d.message_id] = {
+                filename: d.filename,
+                channel: d.channel,
+                to_read: d.to_read || false,
+                status: 'En file d\'attente...',
+                current: 0,
+                total: 0
+            };
             dlSocket.send(JSON.stringify({
                 action: "download",
                 message_id: d.message_id,
@@ -2586,9 +2794,26 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             }));
         });
         savePersistentQueue(true);
-        if(document.getElementById('downloads-modal').style.display === 'flex') {
+        if (document.getElementById('downloads-modal').style.display === 'flex') {
             renderDownloadsModal();
         }
+    }
+
+    function startSingleQueuedDownload(msg_id) {
+        const item = downloadQueue.find(q => q.message_id === msg_id);
+        if (!item) return;
+        launchQueueItems([item]);
+    }
+
+    function startSelectedQueuedDownloads() {
+        const toProcess = downloadQueue.filter(q => selectedQueueIds.has(q.message_id));
+        if (toProcess.length === 0) return;
+        launchQueueItems(toProcess);
+    }
+
+    function startQueuedDownloads() {
+        if (downloadQueue.length === 0) return;
+        launchQueueItems([...downloadQueue]);
     }
 
     function renderQueueList() {
@@ -2601,24 +2826,57 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         }
         
         downloadQueue.forEach(q => {
+            const isChecked = selectedQueueIds.has(q.message_id);
             const div = document.createElement('div');
-            div.style.cssText = 'background:#0f172a; padding:8px 10px; border-radius:6px; border:1px solid #334155; font-size:12px; display:flex; justify-content:space-between; align-items:center;';
+            div.style.cssText = `background:#0f172a; padding:8px 10px; border-radius:6px; border:1px solid ${isChecked ? '#38bdf8' : '#334155'}; font-size:12px; display:flex; justify-content:space-between; align-items:center; gap:8px;`;
             
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = isChecked;
+            cb.style.cssText = 'cursor:pointer; width:15px; height:15px; accent-color:#38bdf8; flex-shrink:0;';
+            cb.title = 'Sélectionner cette BD pour un lancement groupé';
+            cb.onchange = (e) => {
+                toggleQueueItemSelection(q.message_id, e.target.checked);
+                div.style.borderColor = e.target.checked ? '#38bdf8' : '#334155';
+            };
+
             const info = document.createElement('div');
             info.style.flexGrow = '1';
             info.style.whiteSpace = 'nowrap';
             info.style.overflow = 'hidden';
             info.style.textOverflow = 'ellipsis';
+            info.style.cursor = 'pointer';
+            info.title = q.filename;
+            info.onclick = () => {
+                cb.checked = !cb.checked;
+                toggleQueueItemSelection(q.message_id, cb.checked);
+                div.style.borderColor = cb.checked ? '#38bdf8' : '#334155';
+            };
             info.innerHTML = `<span style="color:#e2e8f0;">${q.filename}</span>${q.to_read ? ' <span style="font-size:10px; background:#f59e0b; color:white; padding:1px 4px; border-radius:3px;">À lire</span>' : ''}`;
             
+            const btnWrap = document.createElement('div');
+            btnWrap.style.cssText = 'display:flex; gap:5px; flex-shrink:0;';
+
+            const btnPlay = document.createElement('button');
+            btnPlay.className = 'btn';
+            btnPlay.style.cssText = 'background:#22c55e; color:white; border:none; padding:3px 7px; cursor:pointer; font-size:11px; flex-shrink:0;';
+            btnPlay.innerText = '▶️';
+            btnPlay.title = 'Lancer uniquement ce téléchargement maintenant';
+            btnPlay.onclick = () => startSingleQueuedDownload(q.message_id);
+
             const btn = document.createElement('button');
             btn.className = 'btn';
-            btn.style.cssText = 'background:#ef4444; color:white; border:none; margin-left:10px; padding:3px 6px; cursor:pointer; font-size:10px; flex-shrink:0;';
+            btn.style.cssText = 'background:#ef4444; color:white; border:none; padding:3px 6px; cursor:pointer; font-size:10px; flex-shrink:0;';
             btn.innerText = '🗑️';
+            btn.title = 'Retirer du panier';
             btn.onclick = () => removeFromQueue(q.message_id);
             
+            btnWrap.appendChild(btnPlay);
+            btnWrap.appendChild(btn);
+
+            div.appendChild(cb);
             div.appendChild(info);
-            div.appendChild(btn);
+            div.appendChild(btnWrap);
             list.appendChild(div);
         });
     }
@@ -2880,7 +3138,10 @@ def remove_from_persistent_queue(msg_id):
 
 @app.get("/api/queue")
 async def get_queue_api():
-    return {"queue": load_persistent_queue()}
+    return {
+        "queue": load_persistent_queue(),
+        "active_ids": [int(k) for k in active_download_tasks.keys() if not active_download_tasks[k].done()]
+    }
 
 @app.post("/api/queue")
 async def save_queue_api(request: Request):
@@ -3418,117 +3679,190 @@ async def remove_to_read(request: Request):
 
 download_semaphore = None
 active_download_tasks = {}
-
+active_downloads_info = {}
+connected_download_clients = set()
+returned_to_cart_ids = set()
 
 is_download_paused = False
 paused_tasks = {}
+
+async def broadcast_download_msg(payload: dict):
+    for ws in list(connected_download_clients):
+        try:
+            await ws.send_json(payload)
+        except Exception:
+            connected_download_clients.discard(ws)
+
+def get_download_semaphore():
+    global download_semaphore
+    if download_semaphore is None:
+        config_path = os.path.join(PROJECT_DIR, "config.json")
+        if os.path.exists(config_path):
+            try:
+                with open(config_path, "r", encoding="utf-8") as f:
+                    c = json.load(f)
+                conc = int(c.get("download_concurrency", 3))
+            except Exception:
+                conc = 3
+        else:
+            conc = 3
+        download_semaphore = asyncio.Semaphore(conc)
+    return download_semaphore
+
+async def run_download_task(data: dict):
+    global is_download_paused
+    msg_id = int(data["message_id"])
+    channel = int(data["channel"])
+    filename = data["filename"]
+    is_to_read = bool(data.get("to_read", False))
+    sem = get_download_semaphore()
+
+    active_downloads_info[msg_id] = {
+        "message_id": msg_id,
+        "channel": channel,
+        "filename": filename,
+        "to_read": is_to_read,
+        "status": "En file d'attente...",
+        "current": 0,
+        "total": 0
+    }
+    await broadcast_download_msg({"type": "status", "message_id": msg_id, "filename": filename, "channel": channel, "to_read": is_to_read, "status": "En file d'attente..."})
+    file_path = None
+    temp_file_path = None
+
+    try:
+        async with sem:
+            while is_download_paused or paused_tasks.get(msg_id, False):
+                await asyncio.sleep(0.5)
+
+            if msg_id in active_downloads_info:
+                active_downloads_info[msg_id]["status"] = "Préparation..."
+            await broadcast_download_msg({"type": "status", "message_id": msg_id, "filename": filename, "status": "Préparation..."})
+
+            entity = await telegram_client.get_entity(channel)
+            message = await telegram_client.get_messages(entity, ids=msg_id)
+            if not message or not getattr(message, "document", None):
+                raise RuntimeError("Document introuvable sur Telegram")
+
+            config_path = os.path.join(PROJECT_DIR, "config.json")
+            dl_dir = os.path.join(PROJECT_DIR, "downloads")
+            if os.path.exists(config_path):
+                with open(config_path, "r", encoding="utf-8") as f:
+                    temp_c = json.load(f)
+                    if temp_c.get("download_path"):
+                        dl_dir = temp_c.get("download_path")
+
+            os.makedirs(dl_dir, exist_ok=True)
+            file_path = os.path.join(dl_dir, filename)
+            temp_file_path = file_path + ".part"
+
+            if msg_id in active_downloads_info:
+                active_downloads_info[msg_id]["status"] = "Téléchargement..."
+            await broadcast_download_msg({"type": "status", "message_id": msg_id, "filename": filename, "status": "Téléchargement..."})
+
+            paused_status_sent = False
+            async def progress_cb(current, total):
+                nonlocal paused_status_sent
+                while is_download_paused or paused_tasks.get(msg_id, False):
+                    if not paused_status_sent:
+                        paused_status_sent = True
+                        if msg_id in active_downloads_info:
+                            active_downloads_info[msg_id]["status"] = "En pause ⏸️"
+                        await broadcast_download_msg({"type": "status", "message_id": msg_id, "status": "En pause ⏸️"})
+                    await asyncio.sleep(0.5)
+
+                if paused_status_sent:
+                    paused_status_sent = False
+                    if msg_id in active_downloads_info:
+                        active_downloads_info[msg_id]["status"] = "Téléchargement..."
+                    await broadcast_download_msg({"type": "status", "message_id": msg_id, "status": "Téléchargement..."})
+
+                if msg_id in active_downloads_info:
+                    active_downloads_info[msg_id]["current"] = current
+                    active_downloads_info[msg_id]["total"] = total
+                await broadcast_download_msg({
+                    "type": "progress",
+                    "message_id": msg_id,
+                    "current": current,
+                    "total": total
+                })
+
+            await telegram_client.download_media(
+                message.document,
+                file=temp_file_path,
+                progress_callback=progress_cb
+            )
+
+            if os.path.exists(temp_file_path):
+                if os.path.exists(file_path):
+                    try: os.remove(file_path)
+                    except Exception: pass
+                os.rename(temp_file_path, file_path)
+
+            if is_to_read:
+                alire_dir = os.path.join(PROJECT_DIR, "A_lire_yacreader")
+                os.makedirs(alire_dir, exist_ok=True)
+                try: shutil.copy2(file_path, os.path.join(alire_dir, filename))
+                except Exception: pass
+
+                thumb_src = os.path.join(PROJECT_DIR, "thumbs", f"{msg_id}.jpg")
+                name_no_ext = os.path.splitext(filename)[0]
+                thumb_dest = os.path.join(alire_dir, f"{name_no_ext}.jpg")
+                if os.path.exists(thumb_src):
+                    try: shutil.copy2(thumb_src, thumb_dest)
+                    except Exception: pass
+                trigger_yacreader_update()
+
+            await broadcast_download_msg({"type": "status", "message_id": msg_id, "status": "Terminé ✅"})
+            remove_from_persistent_queue(msg_id)
+    except asyncio.CancelledError:
+        if msg_id in returned_to_cart_ids:
+            returned_to_cart_ids.discard(msg_id)
+            await broadcast_download_msg({"type": "returned_to_cart", "message_id": msg_id})
+        else:
+            await broadcast_download_msg({"type": "status", "message_id": msg_id, "status": "Annulé ❌"})
+        if temp_file_path and os.path.exists(temp_file_path):
+            try: os.remove(temp_file_path)
+            except Exception: pass
+    except Exception as e:
+        await broadcast_download_msg({"type": "status", "message_id": msg_id, "status": f"Erreur ❌ ({str(e)[:50]})"})
+        if temp_file_path and os.path.exists(temp_file_path):
+            try: os.remove(temp_file_path)
+            except Exception: pass
+    finally:
+        active_download_tasks.pop(msg_id, None)
+        active_downloads_info.pop(msg_id, None)
+        paused_tasks.pop(msg_id, None)
 
 @app.websocket("/api/downloads_ws")
 async def downloads_ws(websocket: WebSocket):
     global is_download_paused, paused_tasks
 
     await websocket.accept()
-    
-    global download_semaphore
-    if download_semaphore is None:
-        config_path = os.path.join(PROJECT_DIR, "config.json")
-        if os.path.exists(config_path):
-            with open(config_path, "r", encoding="utf-8") as f:
-                c = json.load(f)
-            conc = int(c.get("download_concurrency", 5))
-        else:
-            conc = 5
-        download_semaphore = asyncio.Semaphore(conc)
-        
-    async def download_task(data):
-        msg_id = data["message_id"]
-        channel = int(data["channel"])
-        filename = data["filename"]
-        is_to_read = data.get("to_read", False)
-        
-        await websocket.send_json({"type": "status", "message_id": msg_id, "status": "En file d'attente..."})
-        file_path = None
-        
-        try:
-            async with download_semaphore:
-                while is_download_paused or paused_tasks.get(msg_id, False):
-                    await asyncio.sleep(0.5)
-                    
-                await websocket.send_json({"type": "status", "message_id": msg_id, "status": "Préparation..."})
-                
-                entity = await telegram_client.get_entity(channel)
-                message = await telegram_client.get_messages(entity, ids=msg_id)
-                
-                config_path = os.path.join(PROJECT_DIR, "config.json")
-                dl_dir = os.path.join(PROJECT_DIR, "downloads")
-                if os.path.exists(config_path):
-                    with open(config_path, "r", encoding="utf-8") as f:
-                        temp_c = json.load(f)
-                        if temp_c.get("download_path"):
-                            dl_dir = temp_c.get("download_path")
-                            
-                os.makedirs(dl_dir, exist_ok=True)
-                file_path = os.path.join(dl_dir, filename)
-                temp_file_path = file_path + ".part"
-                
-                paused_status_sent = False
-                async def progress_cb(current, total):
-                    nonlocal paused_status_sent
-                    while is_download_paused or paused_tasks.get(msg_id, False):
-                        if not paused_status_sent:
-                            paused_status_sent = True
-                            await websocket.send_json({"type": "status", "message_id": msg_id, "status": "En pause ⏸️"})
-                        await asyncio.sleep(0.5)
-                        
-                    if paused_status_sent:
-                        paused_status_sent = False
-                        await websocket.send_json({"type": "status", "message_id": msg_id, "status": "Téléchargement..."})
-                        
-                    await websocket.send_json({
-                        "type": "progress",
-                        "message_id": msg_id,
-                        "current": current,
-                        "total": total
-                    })
-                
-                await telegram_client.download_media(
-                    message.document, 
-                    file=temp_file_path,
-                    progress_callback=progress_cb
-                )
-                
-                if os.path.exists(temp_file_path):
-                    os.rename(temp_file_path, file_path)
-                    
-                if is_to_read:
-                    alire_dir = os.path.join(PROJECT_DIR, "A_lire_yacreader")
-                    os.makedirs(alire_dir, exist_ok=True)
-                    try: shutil.copy2(file_path, os.path.join(alire_dir, filename))
-                    except: pass
-                    
-                    thumb_src = os.path.join(PROJECT_DIR, "thumbs", f"{msg_id}.jpg")
-                    name_no_ext = os.path.splitext(filename)[0]
-                    thumb_dest = os.path.join(alire_dir, f"{name_no_ext}.jpg")
-                    if os.path.exists(thumb_src):
-                        try: shutil.copy2(thumb_src, thumb_dest)
-                        except: pass
-                    trigger_yacreader_update()
-                    
-                await websocket.send_json({"type": "status", "message_id": msg_id, "status": "Terminé ✅"})
-                remove_from_persistent_queue(msg_id)
-        except asyncio.CancelledError:
-            await websocket.send_json({"type": "status", "message_id": msg_id, "status": "Annulé ❌"})
-            if 'temp_file_path' in locals() and os.path.exists(temp_file_path):
-                try: os.remove(temp_file_path)
-                except: pass
-        except Exception as e:
-            await websocket.send_json({"type": "status", "message_id": msg_id, "status": f"Erreur ❌ ({str(e)[:50]})"})
-            if 'temp_file_path' in locals() and os.path.exists(temp_file_path):
-                try: os.remove(temp_file_path)
-                except: pass
-        finally:
-            active_download_tasks.pop(msg_id, None)
-            paused_tasks.pop(msg_id, None)
+    connected_download_clients.add(websocket)
+    get_download_semaphore()
+
+    # Envoyer l'état actuel au client qui vient de se connecter
+    try:
+        await websocket.send_json({"type": "pause_state", "paused": is_download_paused})
+        for info in list(active_downloads_info.values()):
+            await websocket.send_json({
+                "type": "status",
+                "message_id": info["message_id"],
+                "filename": info["filename"],
+                "channel": info["channel"],
+                "to_read": info["to_read"],
+                "status": info["status"]
+            })
+            if info.get("total", 0) > 0:
+                await websocket.send_json({
+                    "type": "progress",
+                    "message_id": info["message_id"],
+                    "current": info["current"],
+                    "total": info["total"]
+                })
+    except Exception:
+        pass
 
     try:
         while True:
@@ -3536,27 +3870,43 @@ async def downloads_ws(websocket: WebSocket):
             action = data.get("action")
             if action == "pause_all":
                 is_download_paused = True
+                await broadcast_download_msg({"type": "pause_state", "paused": True})
             elif action == "resume_all":
                 is_download_paused = False
                 paused_tasks.clear()
+                await broadcast_download_msg({"type": "pause_state", "paused": False})
             elif action == "pause_one":
                 mid = data.get("message_id")
                 if mid:
-                    paused_tasks[mid] = True
+                    paused_tasks[int(mid)] = True
             elif action == "resume_one":
                 mid = data.get("message_id")
                 if mid:
-                    paused_tasks.pop(mid, None)
+                    paused_tasks.pop(int(mid), None)
             elif action == "download":
-                task = asyncio.create_task(download_task(data))
-                active_download_tasks[data["message_id"]] = task
+                is_download_paused = False
+                msg_id = int(data["message_id"])
+                returned_to_cart_ids.discard(msg_id)
+                if msg_id not in active_download_tasks or active_download_tasks[msg_id].done():
+                    task = asyncio.create_task(run_download_task(data))
+                    active_download_tasks[msg_id] = task
+            elif action == "return_to_cart":
+                msg_id = int(data.get("message_id", 0))
+                paused_tasks.pop(msg_id, None)
+                if msg_id in active_download_tasks:
+                    returned_to_cart_ids.add(msg_id)
+                    active_download_tasks[msg_id].cancel()
             elif action == "cancel":
-                msg_id = data.get("message_id")
+                msg_id = int(data.get("message_id", 0))
                 paused_tasks.pop(msg_id, None)
                 if msg_id in active_download_tasks:
                     active_download_tasks[msg_id].cancel()
+                else:
+                    await broadcast_download_msg({"type": "status", "message_id": msg_id, "status": "Annulé ❌"})
     except Exception:
         pass
+    finally:
+        connected_download_clients.discard(websocket)
 
 # Sert le dossier thumbs pour la galerie
 app.mount("/thumbs", StaticFiles(directory=os.path.join(PROJECT_DIR, "thumbs")), name="thumbs")
@@ -3594,4 +3944,4 @@ if __name__ == "__main__":
     
     if sys.platform == 'win32':
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-    uvicorn.run("web_ui:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run("web_ui:app", host="0.0.0.0", port=8010, reload=True, reload_dirs=[PROJECT_DIR], timeout_graceful_shutdown=2)

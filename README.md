@@ -56,7 +56,7 @@ run_web.bat
 ```
 *(ou `run.bat` qui redirige désormais vers l'interface Web).*
 
-L'interface sera accessible dans votre navigateur à l'adresse : **http://127.0.0.1:8000**
+L'interface sera accessible dans votre navigateur à l'adresse : **http://127.0.0.1:8010**
 
 > ⚠️ Au premier lancement, regardez la fenêtre de commande noire (console) : Telegram vous demandera d'entrer votre numéro de téléphone et le code d'authentification reçu par message pour créer la session (`telegram_bd_session.session`).
 

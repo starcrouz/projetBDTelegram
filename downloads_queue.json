@@ -1,8 +1,218 @@
 [
     {
-        "message_id": 148626,
+        "message_id": 151808,
         "channel": -1001774120183,
-        "filename": "Scenes_de_la_Vie_de_Banlieue_T01_Scene_de_la_Vie_de_Banlieue_Caza@N.cbr",
-        "to_read": true
+        "filename": "Orbital_Intégrale_1_Première_époque_Runberg_Pellé@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151955,
+        "channel": -1001774120183,
+        "filename": "Paul_02_Paul_a_un_travail_d'été_Rabagliati@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151957,
+        "channel": -1001774120183,
+        "filename": "Paul - 03 - Paul en appartement - (Rabagliati)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151959,
+        "channel": -1001774120183,
+        "filename": "Paul - 04 - Paul dans le métro - (Rabagliati)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151961,
+        "channel": -1001774120183,
+        "filename": "Paul - 05 - Paul à la pêche - (Rabagliati)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151963,
+        "channel": -1001774120183,
+        "filename": "Paul - 06 - Paul à Quebec [Rabagliati]@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151965,
+        "channel": -1001774120183,
+        "filename": "Paul - 07 - Paul au parc - (Rabagliati)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151967,
+        "channel": -1001774120183,
+        "filename": "Paul_08_Paul_dans_le_nord_Michel_Rabagliati@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151969,
+        "channel": -1001774120183,
+        "filename": "Paul - 09 - Paul a la maison (Rabagliati)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151971,
+        "channel": -1001774120183,
+        "filename": "Paul - 10 - Rose à Lile (Michel Rabagliati)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 151973,
+        "channel": -1001774120183,
+        "filename": "Paul_HS_Paul_et_Lucie_assurent_Rabagliati@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 152189,
+        "channel": -1001774120183,
+        "filename": "Dali - T01 - Avant Gala (Birmant Oubrerie) 2023@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 152191,
+        "channel": -1001774120183,
+        "filename": "Dali - T02 - Gala (Birmant Oubrerie) 2024@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 152766,
+        "channel": -1001774120183,
+        "filename": "Talion.Opus I - Racines (Ferret) 2022@N_art_BD_FR.cbz",
+        "to_read": false
+    },
+    {
+        "message_id": 152770,
+        "channel": -1001774120183,
+        "filename": "Talion.Opus III - Coeur (Ferret) 2023@N_art_BD_FR.cbz",
+        "to_read": false
+    },
+    {
+        "message_id": 152773,
+        "channel": -1001774120183,
+        "filename": "Toutoute_Première_Fois_OS_Krassinsky_Fluide_Glamour_2009@N_art_BD.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153062,
+        "channel": -1001774120183,
+        "filename": "Antres (Les) - T01 - Lhomme sans poids@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153064,
+        "channel": -1001774120183,
+        "filename": "Antres (Les) - T02 - Quéa@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153235,
+        "channel": -1001774120183,
+        "filename": "Racines (Lou Lubie) (2024)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153294,
+        "channel": -1001774120183,
+        "filename": "Antipodes - Os - (David B. Lambé ) 2024@N_Art_Bd_Fr.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153426,
+        "channel": -1001774120183,
+        "filename": "Poncho Et Semelle - T01 - Joyeux Western@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153428,
+        "channel": -1001774120183,
+        "filename": "Poncho_Et_Semelle_T02_La_Colère_De_L'ouest@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153430,
+        "channel": -1001774120183,
+        "filename": "Poncho Et Semelle - T03 - Le Cow-Boy Du Siècle@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153440,
+        "channel": -1001774120183,
+        "filename": "Woods (The) - 01 - (Tynion IV-Dialynas)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153442,
+        "channel": -1001774120183,
+        "filename": "Woods (The) - 02 - (Tynion IV-Dialynas)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153446,
+        "channel": -1001774120183,
+        "filename": "Woods (The) - 04 - (Tynion IV-Dialynas) @N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153754,
+        "channel": -1001774120183,
+        "filename": "Etudiants_de_l'Académie_Brassart_Delcourt_présentent_Les_02_Tous.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 153756,
+        "channel": -1001774120183,
+        "filename": "Étudiants_de_l'académie_Brassart_Delcourt_présentent_Les_03_La_première.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154007,
+        "channel": -1001774120183,
+        "filename": "Jacques - 01 - Le petit lézard géant..cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154009,
+        "channel": -1001774120183,
+        "filename": "Jacques - 02 - Jacques a plein d'amis..cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154011,
+        "channel": -1001774120183,
+        "filename": "Jacques - 03 - Relativement discret..cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154155,
+        "channel": -1001774120183,
+        "filename": "Michel - T01 - Michel (Maurel)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154157,
+        "channel": -1001774120183,
+        "filename": "Michel_T02_Michel_et_les_temps_modernes_Maurel@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154159,
+        "channel": -1001774120183,
+        "filename": "Michel - T03 - Fils des âges farouches (Maurel)@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154161,
+        "channel": -1001774120183,
+        "filename": "Michel_T04_Michel_et_le_grand_shisme_Maurel@N_art_BD_FR.cbr",
+        "to_read": false
+    },
+    {
+        "message_id": 154163,
+        "channel": -1001774120183,
+        "filename": "Michel_T05_La_Fin,_les_moyens,_et_tout_ça_Maurel_@N_art_BD_FR.cbr",
+        "to_read": false
     }
 ]
