@@ -816,10 +816,13 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 <input type="text" id="org-writer">
                 <div class="form-label">Dessinateur :</div>
                 <input type="text" id="org-penciller">
-                <div class="form-label">Éditeur :</div>
-                <input type="text" id="org-publisher">
-                <div class="form-label">Année :</div>
-                <input type="text" id="org-year" oninput="updateOrganizePreview()">
+                <div class="form-label">Année / Éditeur :</div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <input type="text" id="org-year" oninput="updateOrganizePreview()" placeholder="Année" style="width:70px; flex-shrink:0;">
+                    <input type="text" id="org-publisher" placeholder="Éditeur" style="flex:1; min-width:0;">
+                </div>
+                <div class="form-label">URL :</div>
+                <input type="text" id="org-url" placeholder="https://...">
                 <div class="form-label">Sous-dossier F:\BD :</div>
                 <select id="org-subfolder" onchange="updateOrganizePreview()" style="padding:6px 10px;border-radius:4px;border:1px solid #475569;background:#0f172a;color:white;width:100%;"></select>
             </div>
@@ -836,16 +839,17 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                         <input type="checkbox" id="org-write-ci" checked style="width:16px; height:16px; accent-color:#22c55e;">
                         Écrire ComicInfo.xml
                     </label>
-                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+                    <label id="org-convert-cbz-wrap" style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
                         <input type="checkbox" id="org-convert-cbz" checked onchange="updateOrganizePreview()" style="width:16px; height:16px; accent-color:#38bdf8;">
                         Convertir CBR → CBZ
                     </label>
                 </div>
                 <div id="org-preview-path" style="font-size:11px; color:#38bdf8; word-break:break-all;"></div>
             </div>
-            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px; flex-wrap:wrap;">
                 <button class="btn" onclick="closeModal('organize-modal')">Annuler</button>
-                <button class="btn btn-primary" id="org-submit-btn" style="background:#22c55e; border-color:#16a34a;" onclick="submitOrganizeBD()">📦 Renommer & Déplacer</button>
+                <button class="btn btn-primary" id="org-submit-btn" style="background:#22c55e; border-color:#16a34a;" onclick="submitOrganizeBD(false)">📦 Renommer & Déplacer</button>
+                <button class="btn btn-primary" id="org-submit-next-btn" style="background:#0284c7; border-color:#0369a1;" onclick="submitOrganizeBD(true)">📦 Déplacer & Suivante ⏭️</button>
             </div>
         </div>
     </div>
@@ -3699,6 +3703,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     let scrapViewMode = localStorage.getItem('scrapViewMode') || 'grid';
     let scrapEroticFilter = 'safe'; // 'safe' (défaut à l'ouverture), 'erotic', 'all'
     let scrapSelectedPaths = new Set();
+    let scrapLastCheckedPath = null;
     let lastUnscrapedItems = [];
 
     function toggleScrapView() {
@@ -3736,16 +3741,92 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         renderUnscrapedBds();
     }
 
-    function toggleScrapSelect(path, checked) {
+    function toggleScrapSelect(path, checked, ev) {
         if (!path) return;
+        const list = window._scrapFilteredPaths || [];
+        if (ev && ev.shiftKey && scrapLastCheckedPath && list.length) {
+            const i1 = list.indexOf(scrapLastCheckedPath);
+            const i2 = list.indexOf(path);
+            if (i1 !== -1 && i2 !== -1) {
+                const start = Math.min(i1, i2);
+                const end = Math.max(i1, i2);
+                for (let k = start; k <= end; k++) {
+                    if (checked) scrapSelectedPaths.add(list[k]);
+                    else scrapSelectedPaths.delete(list[k]);
+                }
+                scrapLastCheckedPath = path;
+                renderUnscrapedBds();
+                return;
+            }
+        }
         if (checked) scrapSelectedPaths.add(path);
         else scrapSelectedPaths.delete(path);
+        scrapLastCheckedPath = path;
         renderUnscrapedBds();
     }
 
     function clearScrapSelection() {
         scrapSelectedPaths.clear();
+        scrapLastCheckedPath = null;
         renderUnscrapedBds();
+    }
+
+    async function convertSelectedScrapToCbz() {
+        if (window._scrapConvertingCbz) return;
+        const allSel = Array.from(scrapSelectedPaths);
+        const cbrPaths = allSel.filter(p => /\.(cbr|rar)$/i.test(p));
+        if (!cbrPaths.length) {
+            showToast('ℹ️ Aucun fichier CBR/RAR dans la sélection.', 'info');
+            return;
+        }
+        window._scrapConvertingCbz = true;
+        window._scrapConvertProgress = { done: 0, total: cbrPaths.length };
+        renderUnscrapedBds();
+        let okCount = 0;
+        let errCount = 0;
+        try {
+            for (const p of cbrPaths) {
+                try {
+                    const res = await fetch('/api/scrap/convert_cbz', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ paths: [p] })
+                    });
+                    const d = await res.json();
+                    if (d.status === 'ok' && d.converted && d.converted.length) {
+                        const hit = d.converted[0];
+                        const pLow = p.toLowerCase();
+                        lastUnscrapedItems.forEach(it => {
+                            if ((it.full_path || '').toLowerCase() === pLow) {
+                                it.full_path = hit.new_path;
+                                it.filename = hit.new_filename;
+                                it.ext = 'CBZ';
+                                if (hit.size) it.size = hit.size;
+                            }
+                        });
+                        okCount++;
+                    } else if (d.errors && d.errors.length) {
+                        errCount++;
+                    }
+                } catch (e) {
+                    errCount++;
+                }
+                scrapSelectedPaths.delete(p);
+                window._scrapConvertProgress.done++;
+                const sy = window.scrollY;
+                renderUnscrapedBds();
+                window.scrollTo(0, sy);
+            }
+            const msg = `✅ ${okCount} CBR converti(s) en CBZ` + (errCount ? ` (${errCount} erreur(s))` : '');
+            showToast(msg, errCount ? 'warning' : 'success');
+        } finally {
+            window._scrapConvertingCbz = false;
+            window._scrapConvertProgress = null;
+            scrapLastCheckedPath = null;
+            const sy = window.scrollY;
+            renderUnscrapedBds();
+            window.scrollTo(0, sy);
+        }
     }
 
     async function applyScrapErotic(paths, erotic) {
@@ -3785,10 +3866,16 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         const filteredItems = scrapEroticFilter === 'erotic'
             ? lastUnscrapedItems.filter(r => r.erotic)
             : (scrapEroticFilter === 'safe' ? lastUnscrapedItems.filter(r => !r.erotic) : lastUnscrapedItems);
+        window._scrapFilteredPaths = filteredItems.map(r => r.full_path);
 
+        const selCbrCount = Array.from(scrapSelectedPaths).filter(p => /\.(cbr|rar)$/i.test(p)).length;
+        const convProg = window._scrapConvertProgress;
+        const convPct = convProg && convProg.total > 0 ? Math.round((convProg.done / convProg.total) * 100) : 0;
         const selBarHtml = scrapSelectedPaths.size > 0 ? `
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:#1e1b4b; border:1px solid #8b5cf680; padding:8px 12px; border-radius:8px;">
+            <div style="position:sticky; top:60px; z-index:40; display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:#1e1b4bf2; backdrop-filter:blur(6px); border:1px solid #8b5cf680; padding:8px 12px; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,0.45);">
                 <span style="color:#e9d5ff; font-size:12px; font-weight:600;">${scrapSelectedPaths.size} sélectionnée(s)</span>
+                ${convProg ? `<span style="color:#38bdf8; font-size:12px; font-weight:600;">⏳ ${convProg.done}/${convProg.total} (${convPct}%)</span>` : ''}
+                ${selCbrCount > 0 ? `<button type="button" class="btn" id="scrap-convert-cbz-btn" onclick="convertSelectedScrapToCbz()" ${window._scrapConvertingCbz ? 'disabled' : ''} style="padding:4px 10px; font-size:11px; background:#0284c7; color:white; border:none;" title="Convertir les CBR sélectionnés en CBZ sur place">${window._scrapConvertingCbz ? `⏳ Conversion (${selCbrCount} restant(s))...` : `📦 Convertir en CBZ (${selCbrCount})`}</button>` : ''}
                 <button type="button" class="btn" onclick="applyScrapErotic(Array.from(scrapSelectedPaths), true)" style="padding:4px 10px; font-size:12px; background:#be185d; color:white; border:none;" title="Classer en 🔞">🔞</button>
                 <button type="button" class="btn" onclick="applyScrapErotic(Array.from(scrapSelectedPaths), false)" style="padding:4px 10px; font-size:12px; background:#0f766e; color:white; border:none;" title="Repasser en standard">🟢</button>
                 <button type="button" class="btn" onclick="clearScrapSelection()" style="padding:4px 10px; font-size:11px; background:#334155; color:#cbd5e1; border:none;">✖ Tout décocher</button>
@@ -3824,7 +3911,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 const tomeBadge = r.parsed && r.parsed.tome !== null ? `<span class="badge" style="background:#1e293b; color:#38bdf8; border:1px solid #38bdf840;">T${String(r.parsed.tome).padStart(2,'0')}</span>` : '';
                 const isSel = scrapSelectedPaths.has(r.full_path);
                 return `<div class="card" style="cursor:default; ${isSel ? 'outline:2px solid #ec4899;' : ''}">
-                    <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onchange="toggleScrapSelect(this.dataset.path, this.checked)" title="Sélectionner" style="position:absolute; top:7px; left:7px; z-index:12; width:17px; height:17px; accent-color:#ec4899; cursor:pointer;">
+                    <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onclick="toggleScrapSelect(this.dataset.path, this.checked, event)" title="Sélectionner" style="position:absolute; top:7px; left:7px; z-index:12; width:17px; height:17px; accent-color:#ec4899; cursor:pointer;">
                     <img class="cover lazy-cover" data-src="${escAttr(coverUrl)}" data-cover="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" alt="" onload="this.classList.add('loaded')" onclick="openImagePreview(this.dataset.cover, this.dataset.title)" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
                     <div class="cover" style="display:none;flex-direction:column;align-items:center;justify-content:center;color:#64748b;background:#0f172a;"><span style="font-size:2.2rem;opacity:0.6;">📚</span><span style="font-size:11px;margin-top:6px;">${r.ext}</span></div>
                     <div class="card-info">
@@ -3851,7 +3938,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             const sizeStr = (r.size / 1024 / 1024).toFixed(1) + ' Mo';
             const isSel = scrapSelectedPaths.has(r.full_path);
             return `<div style="display:flex; align-items:center; background:#1e293b; padding:10px 14px; border-radius:6px; border-left:4px solid ${r.erotic ? '#ec4899' : '#8b5cf6'}; gap:12px;">
-                <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onchange="toggleScrapSelect(this.dataset.path, this.checked)" title="Sélectionner" style="width:17px; height:17px; accent-color:#ec4899; cursor:pointer; flex-shrink:0;">
+                <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onclick="toggleScrapSelect(this.dataset.path, this.checked, event)" title="Sélectionner" style="width:17px; height:17px; accent-color:#ec4899; cursor:pointer; flex-shrink:0;">
                 <img class="lazy-cover" data-src="${escAttr(coverUrl)}" data-cover="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" alt="" onload="this.classList.add('loaded')" onclick="openImagePreview(this.dataset.cover, this.dataset.title)" onerror="this.style.display='none'" style="width:42px; height:56px; object-fit:cover; object-position:left center; border-radius:4px; background:#0f172a; cursor:zoom-in; flex-shrink:0;">
                 <div style="flex:1; min-width:0;">
                     <div style="font-weight:bold; color:white; font-size:13px;"><span style="font-size:9px; background:#334155; padding:2px 4px; border-radius:4px; margin-right:5px;">${r.ext}</span>${escAttr(cleanName)}</div>
@@ -4159,6 +4246,18 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         document.getElementById('org-source-label').innerText = `Fichier source : ${sourcePath}`;
         document.getElementById('org-scrape-query').value = filename.replace(/\.(cbz|cbr|pdf|epub)$/i, '').replace(/_/g, ' ');
         document.getElementById('org-candidates-wrap').style.display = 'none';
+        document.getElementById('org-candidates-wrap').innerHTML = '';
+        const dupsBox = document.getElementById('org-dups-box');
+        if (dupsBox) { dupsBox.style.display = 'none'; dupsBox.innerHTML = ''; }
+        clearTimeout(window._orgDupsTimer);
+        ['org-series', 'org-tome', 'org-title', 'org-writer', 'org-penciller', 'org-publisher', 'org-year', 'org-url', 'org-summary'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        const prevEl = document.getElementById('org-preview-path');
+        if (prevEl) prevEl.innerText = '';
+        window._orgLastReviews = [];
+        window._orgReviewIdx = 0;
         const revNav = document.getElementById('org-reviews-nav');
         if (revNav) { revNav.style.display = 'none'; revNav.innerHTML = ''; }
         const coverEl = document.getElementById('org-cover-img');
@@ -4166,23 +4265,29 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             coverEl.style.display = 'block';
             coverEl.src = `/api/local_cover?path=${encodeURIComponent(sourcePath)}`;
         }
+        const convWrap = document.getElementById('org-convert-cbz-wrap');
+        if (convWrap) convWrap.style.display = /\.(cbr|rar)$/i.test(sourcePath) ? 'flex' : 'none';
         const ciBadge = document.getElementById('org-ci-badge');
         if (ciBadge) ciBadge.style.display = 'none';
+        const nextBtn = document.getElementById('org-submit-next-btn');
+        if (nextBtn) nextBtn.style.display = (currentView === 'scrap' && (window._scrapFilteredPaths || []).length > 1) ? 'inline-flex' : 'none';
         document.getElementById('organize-modal').style.display = 'flex';
 
-        try {
-            const r = await fetch('/api/library/subfolders');
-            const lib = await r.json();
+        const subPromise = fetch('/api/library/subfolders').then(r => r.json()).then(lib => {
             const sel = document.getElementById('org-subfolder');
             const subs = lib.subfolders || [''];
             sel.innerHTML = subs.map(s => `<option value="${escAttr(s)}">${s ? s : '(Racine F:\\BD)'}</option>`).join('');
             const defaultSub = subs.find(s => s.toLowerCase() === 'bds2' || s.toLowerCase() === 'bd2');
             if (defaultSub) sel.value = defaultSub;
-        } catch (e) {}
+        }).catch(() => {});
 
         // Priorité aux métadonnées réelles contenues dans ComicInfo.xml si présentes (CBZ ou CBR)
+        let hasCi = false;
         try {
-            const insp = await fetch(`/api/archive/inspect?path=${encodeURIComponent(sourcePath)}`);
+            const [insp] = await Promise.all([
+                fetch(`/api/archive/inspect?path=${encodeURIComponent(sourcePath)}`),
+                subPromise
+            ]);
             if (insp.ok) {
                 const info = await insp.json();
                 orgTotalPages = info.pages_count || 0;
@@ -4194,7 +4299,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                     setOrganizePage(0);
                 }
                 const ci = info.comicinfo || {};
-                const hasCi = !!(ci.series || ci.title || ci.writer || ci.penciller || ci.summary);
+                hasCi = !!(ci.series || ci.title || ci.writer || ci.penciller || ci.summary);
                 if (hasCi) {
                     document.getElementById('org-series').value = ci.series || '';
                     document.getElementById('org-tome').value = ci.number || '';
@@ -4203,6 +4308,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                     document.getElementById('org-penciller').value = ci.penciller || '';
                     document.getElementById('org-publisher').value = ci.publisher || '';
                     document.getElementById('org-year').value = ci.year || '';
+                    document.getElementById('org-url').value = ci.web || '';
                     document.getElementById('org-summary').value = ci.summary || '';
                     if (ciBadge) {
                         ciBadge.innerText = '📄 Source : ComicInfo.xml interne (déjà présent dans l\'archive)';
@@ -4212,7 +4318,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                     return;
                 }
             }
-        } catch (e) {}
+        } catch (e) { await subPromise; }
 
         await runBedethequeScrape();
     }
@@ -4226,6 +4332,9 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         try {
             const res = await fetch(`/api/scrape_bedetheque?q=${encodeURIComponent(q)}&filename=${encodeURIComponent(filename)}`);
             const d = await res.json();
+            if (d.search_query) {
+                document.getElementById('org-scrape-query').value = d.search_query;
+            }
             document.getElementById('org-series').value = d.series || '';
             document.getElementById('org-tome').value = (d.tome !== null && d.tome !== undefined) ? d.tome : '';
             document.getElementById('org-title').value = d.title || '';
@@ -4233,30 +4342,31 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             document.getElementById('org-penciller').value = d.penciller || '';
             document.getElementById('org-publisher').value = d.publisher || '';
             document.getElementById('org-year').value = d.year || '';
+            document.getElementById('org-url').value = d.source_url || '';
             document.getElementById('org-summary').value = d.summary || '';
 
+            const scSearchUrl = `https://www.senscritique.com/search?query=${encodeURIComponent(d.search_query || q || d.series || '')}`;
+            const isScSource = !!(d.source_url && d.source_url.includes('senscritique.com'));
             const ciBadge = document.getElementById('org-ci-badge');
             if (ciBadge) {
                 const src = d.source_name || 'Nom de fichier';
                 const srcLink = d.source_url ? ` · <a href="${escAttr(d.source_url)}" target="_blank" style="color:#7dd3fc; text-decoration:underline;">Ouvrir la fiche ↗</a>` : '';
+                const scMoreLink = isScSource
+                    ? ` · <a href="${escAttr(scSearchUrl)}" target="_blank" style="color:#c4b5fd; text-decoration:underline;">Autres résultats ↗</a>`
+                    : '';
                 if (src === 'Bedetheque' || src === 'Catalogue BNF' || src === 'SensCritique') {
                     const label = src === 'SensCritique' ? '🎬 Source : SensCritique (résumé + auteurs)' : (src === 'Catalogue BNF' ? '🏛️ Source : Catalogue officiel BNF' : '🌐 Source : Bedetheque');
-                    ciBadge.innerHTML = label + srcLink;
+                    ciBadge.innerHTML = label + srcLink + scMoreLink;
                     ciBadge.style.cssText = 'display:block; font-size:12px; color:#38bdf8; background:#0c4a6e40; padding:6px 10px; border-radius:6px; border:1px solid #38bdf860;';
                 } else if (src.includes('OpenLibrary')) {
                     ciBadge.innerHTML = `📚 Source : ${escAttr(src)}` + srcLink;
                     ciBadge.style.cssText = 'display:block; font-size:12px; color:#fbbf24; background:#78350f40; padding:6px 10px; border-radius:6px; border:1px solid #f59e0b60;';
                 } else {
-                    ciBadge.innerText = '📝 Source : Nom de fichier (aucune métadonnée externe trouvée)';
+                    ciBadge.innerHTML = '📝 Source : Nom de fichier (aucune métadonnée externe trouvée)';
                     ciBadge.style.cssText = 'display:block; font-size:12px; color:#94a3b8; background:#1e293b; padding:6px 10px; border-radius:6px; border:1px solid #475569;';
                 }
             }
             const cWrap = document.getElementById('org-candidates-wrap');
-            const scSearchUrl = `https://www.senscritique.com/search?query=${encodeURIComponent(q || d.series || '')}`;
-            const scDirectHtml = (d.source_url && d.source_url.includes('senscritique.com'))
-                ? `<a href="${escAttr(scSearchUrl)}" target="_blank" style="color:#a78bfa; text-decoration:underline;">🔎 Autres résultats sur SensCritique ↗</a>`
-                : `<a href="${escAttr(scSearchUrl)}" target="_blank" style="color:#a78bfa; text-decoration:underline;">🎬 Chercher sur SensCritique ↗</a>`;
-
             const parts = [];
             if (d.candidates && d.candidates.length > 0) {
                 parts.push('<b>Bedetheque :</b> ' + d.candidates.slice(0, 4).map(c =>
@@ -4267,9 +4377,13 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 const bdtLink = d.bedetheque_search_url ? ` · <a href="${escAttr(d.bedetheque_search_url)}" target="_blank" style="color:#38bdf8;">Ouvrir Bedetheque ↗</a>` : '';
                 parts.push(`<span style="color:#f59e0b;">⚠️ ${escAttr(d.error || 'Bedetheque inaccessible')}${fbInfo}</span>${bdtLink}`);
             }
-            parts.push(scDirectHtml);
-            cWrap.style.display = 'block';
-            cWrap.innerHTML = parts.join('<br>');
+            if (parts.length > 0) {
+                cWrap.style.display = 'block';
+                cWrap.innerHTML = parts.join('<br>');
+            } else {
+                cWrap.style.display = 'none';
+                cWrap.innerHTML = '';
+            }
 
             const revNav = document.getElementById('org-reviews-nav');
             window._orgLastReviews = Array.isArray(d.reviews) ? d.reviews : [];
@@ -4395,10 +4509,14 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         }
     }
 
-    async function submitOrganizeBD() {
+    async function submitOrganizeBD(goNext = false) {
         const btn = document.getElementById('org-submit-btn');
+        const nextBtn = document.getElementById('org-submit-next-btn');
         btn.disabled = true;
-        btn.innerText = '⏳ Déplacement...';
+        if (nextBtn) nextBtn.disabled = true;
+        const activeBtn = (goNext && nextBtn) ? nextBtn : btn;
+        const origText = activeBtn.innerText;
+        activeBtn.innerText = '⏳ Déplacement...';
         try {
             const payload = {
                 source_path: currentOrganizeSource,
@@ -4413,6 +4531,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                     penciller: document.getElementById('org-penciller').value.trim(),
                     publisher: document.getElementById('org-publisher').value.trim(),
                     year: document.getElementById('org-year').value.trim(),
+                    url: document.getElementById('org-url').value.trim(),
                     summary: document.getElementById('org-summary').value.trim()
                 }
             };
@@ -4424,17 +4543,38 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             const res = await r.json();
             if (res.status === 'ok') {
                 showToast(`✅ Classé dans ${res.target_path}`, 'success');
-                closeModal('organize-modal');
                 const movedLow = (currentOrganizeSource || '').toLowerCase();
+                const filtered = window._scrapFilteredPaths || [];
+                const curIdx = filtered.findIndex(p => (p || '').toLowerCase() === movedLow);
+                const nextPath = (curIdx !== -1 && curIdx + 1 < filtered.length)
+                    ? filtered[curIdx + 1]
+                    : (filtered.find(p => (p || '').toLowerCase() !== movedLow) || null);
+
                 lastUnscrapedItems = (lastUnscrapedItems || []).filter(it => (it.full_path || '').toLowerCase() !== movedLow);
+                scrapSelectedPaths.delete(currentOrganizeSource);
                 if (currentView === 'everything') executeLocalSearch();
-                else if (currentView === 'scrap') renderUnscrapedBds();
+                else if (currentView === 'scrap') {
+                    const sy = window.scrollY;
+                    renderUnscrapedBds();
+                    window.scrollTo(0, sy);
+                }
+
+                const nextItem = (goNext && nextPath)
+                    ? lastUnscrapedItems.find(it => (it.full_path || '').toLowerCase() === nextPath.toLowerCase())
+                    : null;
+                if (nextItem) {
+                    openOrganizeModal(nextItem.full_path, nextItem.filename);
+                } else {
+                    closeModal('organize-modal');
+                }
             } else {
                 showToast(`❌ ${res.error || 'Erreur classement'}`, 'error');
             }
         } finally {
             btn.disabled = false;
+            if (nextBtn) nextBtn.disabled = false;
             btn.innerText = '📦 Renommer & Déplacer';
+            if (nextBtn) nextBtn.innerText = '📦 Déplacer & Suivante ⏭️';
         }
     }
     applyViewParams();
@@ -4665,6 +4805,56 @@ async def toggle_scrap_erotic_api(request: Request):
             unmarked.add(p_low)
     _save_erotic_state(marked, unmarked)
     return {"status": "ok", "count": len(paths), "erotic": erotic}
+
+
+@app.post("/api/scrap/convert_cbz")
+async def convert_scrap_cbz_api(request: Request):
+    data = await request.json()
+    paths = [os.path.abspath(p) for p in (data.get("paths") or []) if p and isinstance(p, str)]
+    config_path = os.path.join(PROJECT_DIR, "config.json")
+    allowed_roots = [os.path.abspath(PROJECT_DIR)]
+    if os.path.exists(config_path):
+        with open(config_path, "r", encoding="utf-8") as f:
+            c = json.load(f)
+        for p in c.get("bd_search_paths", []) + ([c.get("download_path")] if c.get("download_path") else []) + ([c.get("library_root")] if c.get("library_root") else []):
+            if p:
+                allowed_roots.append(os.path.abspath(p))
+
+    from bd_tools import convert_cbr_to_cbz_inplace
+
+    def _run_batch():
+        converted = []
+        skipped = []
+        errors = []
+        marked, unmarked = _load_erotic_state()
+        erotic_changed = False
+        for target in paths:
+            if not any(target.lower().startswith(r.lower()) for r in allowed_roots):
+                errors.append({"path": target, "error": "Chemin hors des dossiers BD autorisés"})
+                continue
+            try:
+                res = convert_cbr_to_cbz_inplace(target)
+                if res.get("status") == "ok":
+                    converted.append(res)
+                    old_low = target.lower()
+                    new_low = res["new_path"].lower()
+                    if old_low in marked:
+                        marked.discard(old_low)
+                        marked.add(new_low)
+                        erotic_changed = True
+                    if old_low in unmarked:
+                        unmarked.discard(old_low)
+                        unmarked.add(new_low)
+                        erotic_changed = True
+                else:
+                    skipped.append(target)
+            except Exception as ex:
+                errors.append({"path": target, "error": str(ex)})
+        if erotic_changed:
+            _save_erotic_state(marked, unmarked)
+        return {"status": "ok", "converted": converted, "skipped": skipped, "errors": errors}
+
+    return await asyncio.to_thread(_run_batch)
 
 @app.get("/api/local_duplicates")
 async def get_local_duplicates_api(q: str = ""):

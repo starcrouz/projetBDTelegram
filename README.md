@@ -6,13 +6,12 @@ Outil d'automatisation pour récupérer des bandes dessinées depuis des channel
 
 ## ✨ Fonctionnalités
 
-- 🌐 **Interface Web moderne** : plus besoin de ligne de commande, tout se passe dans le navigateur !
-- 🛒 **Panier de téléchargement** : sélectionnez vos BD, ajoutez-les au panier et lancez tout à la fin pour ne pas ralentir votre navigation.
-- 🔍 **Scan intelligent** : ne traite que les messages non lus depuis la dernière session ou une date précise.
-- 📚 **Bibliothèque locale & Ma pile à lire** : recherchez directement dans vos dossiers locaux via Everything et épinglez (📌) des BD dans votre pile à lire.
-- 🖼️ **Galerie visuelle dynamique** : pochettes des albums affichées en temps réel.
-- 🚫 **Déduplication en direct** : comparaison floue (*fuzzy matching*) avec votre collection pour repérer les doublons.
-- ⬇️ **Téléchargements parallèles** : configurable directement depuis l'interface Web.
+- 🌐 **Interface Web moderne** : vue **À scrapper** par défaut au démarrage, plus scan Telegram, pile à lire et recherche locale.
+- 🏷️ **Scrap & Classement automatique** : nettoyage intelligent des noms de fichiers via **Groq** (`openai/gpt-oss-120b`), récupération des métadonnées (**SensCritique** en priorité avec résumé/critiques/scénariste/dessinateur/URL, fallback **BNF** et **OpenLibrary**), écriture de `ComicInfo.xml` (incluant `<Web>`) et classement dans `F:\BD`.
+- 📦 **Conversion CBR → CBZ** : conversion par lot (avec progression en direct et sélection `Shift + clic`) ou à la volée lors du classement, en préservant les images sans recompression inutile.
+- ⚖️ **Comparateur & Déduplication (Everything + Komga)** : détection des doublons sur vos disques et dans **Komga**, comparateur côte-à-côte avec feuilleteur, loupe synchronisée, suppression de fichier avec nettoyage des dossiers vides et rescan automatique de Komga.
+- 🔞 **Tri des BD en attente** : filtrage par défaut des BD marquées `🔞`, sélection multiple (`Shift + clic`) et bascule rapide.
+- 🛒 **Panier & Scan Telegram** : scan des messages non lus, panier de téléchargement, téléchargements parallèles et pile à lire (📌).
 
 ---
 
@@ -22,7 +21,10 @@ Outil d'automatisation pour récupérer des bandes dessinées depuis des channel
 |-------|------|
 | Python 3.10+ | Runtime |
 | [Everything](https://www.voidtools.com/) | Moteur de recherche local (déduplication) |
+| [7-Zip](https://www.7-zip.org/) | Extraction CBR/RAR pour l'aperçu et la conversion CBZ |
 | Compte Telegram | API id + hash sur [my.telegram.org](https://my.telegram.org) |
+| Clé API [Groq](https://console.groq.com/) *(optionnel)* | Nettoyage des noms de fichiers pour le scrap (`GROQ_API_KEY` dans `.env`) |
+| [Komga](https://komga.org/) *(optionnel)* | Détection de doublons par métadonnées et rescan après suppression |
 
 ### Everything — configuration requise
 Dans Everything → **Outils → Options → HTTP Server** :
@@ -70,6 +72,8 @@ Toute la configuration (dossiers de recherche, date de départ, nombre de télé
 ```
 projetBDTelegram/
 ├── web_ui.py               # Serveur FastAPI et Interface Web
+├── bd_tools.py             # Scrap (Groq/SensCritique/BNF/OpenLibrary), CBZ & ComicInfo
+├── komga_client.py         # Client API Komga (doublons et rescan)
 ├── telegram_scraper.py     # Logique de communication avec Telegram
 ├── downloader.py           # Logique de téléchargement asynchrone
 ├── everything_checker.py   # Connexion à l'API Everything

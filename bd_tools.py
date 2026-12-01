@@ -10,6 +10,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+from difflib import SequenceMatcher
 from urllib.parse import quote_plus
 
 import requests
@@ -107,6 +108,7 @@ def _parse_comicinfo_xml(xml_bytes: bytes) -> dict:
             "publisher": by_local.get("publisher", ""),
             "year": by_local.get("year", ""),
             "summary": by_local.get("summary", ""),
+            "web": by_local.get("web", ""),
         }
     except Exception:
         return {}
@@ -516,8 +518,8 @@ def _groq_clean_filename(filename: str, config: dict = None) -> dict | None:
     if not api_key or not filename:
         return None
     prompt = (
-        "Analyse ce nom de fichier de BD et renvoie UNIQUEMENT un objet JSON valide (sans markdown) avec :\n"
-        '{"series":"Nom naturel de la série","tome":null,"title":"Titre de l\'album","authors":["Auteur"],"search_query":"requête courte optimale pour SensCritique (titre + auteur principal)"}\n'
+        "Analyse ce nom de fichier de BD et renvoie UNIQUEMENT un objet JSON valide avec :\n"
+        '{"series":"Nom complet de la série/BD (sans éditeur ni année ni @team)","tome":null,"title":"Sous-titre éventuel de l\'album","authors":["Auteur"],"search_query":"nom naturel de la série + titre de l\'album (ex: \'Les 4 As et le Rallye Olympique\') + auteur si utile, sans éditeur ni année ni @team"}\n'
         f"Fichier : {filename}"
     )
     try:
@@ -525,12 +527,14 @@ def _groq_clean_filename(filename: str, config: dict = None) -> dict | None:
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={
-                "model": "llama-3.3-70b-versatile",
+                "model": "openai/gpt-oss-120b",
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.1,
-                "max_tokens": 250,
+                "max_tokens": 800,
+                "reasoning_effort": "low",
+                "response_format": {"type": "json_object"},
             },
-            timeout=8,
+            timeout=10,
         )
         if r.status_code != 200:
             return None
@@ -604,9 +608,35 @@ def _query_senscritique(query_text: str, filename: str = "") -> dict | None:
                 r = requests.post(gql_url, json=payload, headers={"User-Agent": ua, "Content-Type": "application/json"}, timeout=7)
                 items = r.json().get("data", {}).get("searchProductExplorer", {}).get("items", [])
             if items:
-                bd_items = [x for x in items if "/bd/" in (x.get("url") or "") or "bd" in (x.get("category") or "").lower() or "roman graphique" in (x.get("category") or "").lower()]
-                best_item = bd_items[0] if bd_items else items[0]
-                break
+                bd_items = [
+                    x for x in items
+                    if "/bd/" in (x.get("url") or "")
+                    or any(k in (x.get("category") or "").lower() for k in ("bd", "roman graphique", "comics", "manga"))
+                ]
+                if bd_items:
+                    ref_str = normalize(" ".join(filter(None, [
+                        parsed.get("series") or "",
+                        parsed.get("clean_title") or "",
+                        clean_q,
+                    ])))
+                    ref_words = [w for w in ref_str.split() if len(w) >= 3 and not w.isdigit()]
+                    title_ref = normalize(parsed.get("series") or parsed.get("clean_title") or clean_q)
+                    best_scored = None
+                    for x in bd_items:
+                        x_title_norm = normalize(x.get("title") or "")
+                        x_authors_norm = normalize(" ".join(
+                            a.get("name", "") for a in (x.get("authors") or []) + (x.get("creators") or [])
+                        ))
+                        x_all = f"{x_title_norm} {x_authors_norm}".strip()
+                        word_hits = sum(1 for w in ref_words if w in x_all)
+                        sim = SequenceMatcher(None, title_ref, x_title_norm).ratio() if title_ref and x_title_norm else 0.0
+                        if word_hits >= 1 or sim >= 0.48:
+                            score = word_hits * 2 + sim
+                            if best_scored is None or score > best_scored[0]:
+                                best_scored = (score, x)
+                    if best_scored:
+                        best_item = best_scored[1]
+                        break
         except Exception:
             continue
 
@@ -629,6 +659,12 @@ def _query_senscritique(query_text: str, filename: str = "") -> dict | None:
                 import json as _json
                 ap = _json.loads(m.group(1)).get("props", {}).get("pageProps", {}).get("__APOLLO_STATE__", {})
                 prod = ap.get(f"Product:{best_item.get('id')}", {})
+                if isinstance(prod, dict):
+                    if not writers and prod.get("authors"):
+                        writers = [a.get("name") for a in prod["authors"] if isinstance(a, dict) and a.get("name")]
+                    for pkey in ("pencillers", "illustrators"):
+                        if not pencillers and prod.get(pkey):
+                            pencillers = [c.get("name") for c in prod[pkey] if isinstance(c, dict) and c.get("name")]
                 if isinstance(prod, dict) and prod.get("synopsis"):
                     synopsis = prod["synopsis"]
                     if not page_year and prod.get("yearOfProduction"):
@@ -817,12 +853,16 @@ def scrape_bedetheque(query: str, filename: str = "", config: dict = None) -> di
     et fallback sur Groq (nettoyage requête) + SensCritique (résumé + auteurs) + BNF.
     """
     parsed = parse_bd_metadata(filename or query)
-    groq_info = _groq_clean_filename(filename or query, config)
+    raw_stem = re.sub(r"\.(cbz|cbr|pdf|epub)$", "", filename or "", flags=re.IGNORECASE).replace("_", " ").strip()
+    is_manual_query = bool(query and raw_stem and query.strip().lower() != raw_stem.lower())
+    groq_info = None if is_manual_query else _groq_clean_filename(filename or query, config)
     search_term = (
-        (groq_info.get("search_query") if groq_info else None)
-        or query
-        or parsed["series"]
-        or parsed["clean_title"]
+        query if is_manual_query else (
+            (groq_info.get("search_query") if groq_info else None)
+            or query
+            or parsed["series"]
+            or parsed["clean_title"]
+        )
     ).strip()
     search_term_clean = re.sub(r"@\S+", "", search_term).strip()
     if groq_info:
@@ -836,97 +876,17 @@ def scrape_bedetheque(query: str, filename: str = "", config: dict = None) -> di
             parsed["authors"] = groq_info["authors"]
 
     candidates = []
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-        "Accept-Language": "fr-FR,fr;q=0.9",
-    }
-    search_url = f"https://www.bedetheque.com/search/albums?RechWhere=1&RechText={quote_plus(search_term_clean)}"
+    search_url = ""
     bedetheque_blocked = False
     error_msg = ""
-
-    try:
-        r = requests.get(search_url, headers=headers, timeout=6)
-        if r.status_code in (403, 503) or "challenges.cloudflare.com" in r.text or "<title>Just a moment...</title>" in r.text:
-            bedetheque_blocked = True
-            error_msg = "Bedetheque protégé par Cloudflare (anti-bot)."
-        elif r.status_code == 200:
-            album_links = re.findall(
-                r'<a[^>]+href="(https://www\.bedetheque\.com/BD-[^"]+\.html)"[^>]*>(.*?)</a>',
-                r.text,
-                flags=re.IGNORECASE | re.DOTALL,
-            )
-            seen_urls = set()
-            for url, title_html in album_links:
-                if url in seen_urls:
-                    continue
-                title_txt = _clean_html(title_html)
-                if not title_txt or len(title_txt) < 2:
-                    continue
-                seen_urls.add(url)
-                candidates.append({"title": title_txt, "url": url})
-                if len(candidates) >= 8:
-                    break
-    except Exception as e:
-        error_msg = f"Erreur réseau Bedetheque : {e}"
-
     details = {}
-    if candidates:
-        target_url = candidates[0]["url"]
-        if parsed["tome"] is not None:
-            t_str = str(parsed["tome"])
-            for c in candidates:
-                if re.search(rf"\b0*{t_str}\b", c["title"]):
-                    target_url = c["url"]
-                    break
-        try:
-            r_alb = requests.get(target_url, headers=headers, timeout=8)
-            if r_alb.status_code == 200 and "challenges.cloudflare.com" not in r_alb.text:
-                page = r_alb.text
-                m_ser = re.search(r'<h1[^>]*>.*?<a[^>]*>(.*?)</a>', page, flags=re.IGNORECASE | re.DOTALL)
-                m_tit = re.search(r'<h2[^>]*>(.*?)</h2>', page, flags=re.IGNORECASE | re.DOTALL)
-                m_sc = re.search(r'Sc[ée]nario\s*:?\s*</label>\s*<span[^>]*>(.*?)</span>', page, flags=re.IGNORECASE | re.DOTALL)
-                m_de = re.search(r'Dessin\s*:?\s*</label>\s*<span[^>]*>(.*?)</span>', page, flags=re.IGNORECASE | re.DOTALL)
-                m_ed = re.search(r'Editeur\s*:?\s*</label>\s*<span[^>]*>(.*?)</span>', page, flags=re.IGNORECASE | re.DOTALL)
-                m_dt = re.search(r'D[ée]p[ôo]t l[ée]gal\s*:?\s*</label>\s*<span[^>]*>(.*?)</span>', page, flags=re.IGNORECASE | re.DOTALL)
-                m_res = re.search(r'<p[^>]+class="[^"]*resume[^"]*"[^>]*>(.*?)</p>', page, flags=re.IGNORECASE | re.DOTALL)
-                if not m_res:
-                    m_res = re.search(r'<meta[^>]+name="description"[^>]+content="([^"]+)"', page, flags=re.IGNORECASE)
 
-                year_found = ""
-                if m_dt:
-                    ym = re.search(r"(19\d{2}|20\d{2})", _clean_html(m_dt.group(1)))
-                    if ym:
-                        year_found = ym.group(1)
+    # 1. Source prioritaire : SensCritique (résumés + critiques + auteurs + BD récentes)
+    sc = _query_senscritique(search_term_clean, filename)
+    if sc:
+        details = sc
 
-                details = {
-                    "series": _clean_html(m_ser.group(1)) if m_ser else parsed["series"],
-                    "title": _clean_html(m_tit.group(1)) if m_tit else parsed["clean_title"],
-                    "writer": _clean_html(m_sc.group(1)) if m_sc else (", ".join(parsed["authors"])),
-                    "penciller": _clean_html(m_de.group(1)) if m_de else "",
-                    "publisher": _clean_html(m_ed.group(1)) if m_ed else "",
-                    "year": year_found or (str(parsed["year"]) if parsed["year"] else ""),
-                    "summary": _clean_html(m_res.group(1)) if m_res else "",
-                    "source_url": target_url,
-                    "source_name": "Bedetheque",
-                }
-        except Exception:
-            pass
-
-    # 2. Fallback prioritaire : SensCritique (vrais résumés + auteurs + BD récentes)
-    if not details:
-        sc = _query_senscritique(search_term_clean, filename)
-        if sc:
-            details = sc
-            # Compléter éditeur / année depuis BNF si manquants
-            if not details.get("publisher") or not details.get("year"):
-                bnf_extra = _query_bnf_sru(details.get("title") or search_term_clean)
-                if bnf_extra:
-                    if not details.get("publisher") and bnf_extra.get("publisher"):
-                        details["publisher"] = bnf_extra["publisher"]
-                    if not details.get("year") and bnf_extra.get("year"):
-                        details["year"] = bnf_extra["year"]
-
-    # 3. Fallback secondaire : Catalogue officiel de la BNF (SRU)
+    # 2. Fallback : Catalogue officiel de la BNF (SRU) si non trouvé sur SensCritique
     if not details:
         bnf = _query_bnf_sru(search_term_clean)
         if bnf:
@@ -938,24 +898,36 @@ def scrape_bedetheque(query: str, filename: str = "", config: dict = None) -> di
         ol_year = ""
         ol_publisher = ""
         ol_title = ""
+        ol_url = ""
         q_api = parsed["series"] or search_term_clean
         try:
             r_ol = requests.get(
                 "https://openlibrary.org/search.json",
-                params={"q": q_api, "limit": 3},
+                params={"q": q_api, "limit": 5},
                 headers={"User-Agent": "BDTelegramTracker/1.0"},
                 timeout=6,
             )
             if r_ol.status_code == 200:
                 docs = r_ol.json().get("docs", [])
-                if docs:
-                    d0 = docs[0]
-                    ol_title = d0.get("title") or ""
-                    ol_authors = d0.get("author_name") or []
-                    if d0.get("first_publish_year"):
-                        ol_year = str(d0["first_publish_year"])
-                    if d0.get("publisher"):
-                        ol_publisher = d0["publisher"][0]
+                ref_str = normalize(" ".join(filter(None, [parsed["series"], parsed["clean_title"], search_term_clean])))
+                ref_words = [w for w in ref_str.split() if len(w) >= 3 and not w.isdigit()]
+                title_ref = normalize(parsed["series"] or parsed["clean_title"] or search_term_clean)
+                for doc in docs:
+                    d_title = doc.get("title") or ""
+                    d_authors = doc.get("author_name") or []
+                    d_all = normalize(d_title + " " + " ".join(d_authors))
+                    word_hits = sum(1 for w in ref_words if w in d_all)
+                    sim = SequenceMatcher(None, title_ref, normalize(d_title)).ratio() if title_ref and d_title else 0.0
+                    if word_hits >= 1 or sim >= 0.48:
+                        ol_title = d_title
+                        ol_authors = d_authors
+                        if doc.get("first_publish_year"):
+                            ol_year = str(doc["first_publish_year"])
+                        if doc.get("publisher"):
+                            ol_publisher = doc["publisher"][0]
+                        if doc.get("key"):
+                            ol_url = f"https://openlibrary.org{doc['key']}"
+                        break
         except Exception:
             pass
 
@@ -967,7 +939,7 @@ def scrape_bedetheque(query: str, filename: str = "", config: dict = None) -> di
             "publisher": ol_publisher,
             "year": ol_year or (str(parsed["year"]) if parsed["year"] else ""),
             "summary": "",
-            "source_url": search_url,
+            "source_url": ol_url,
             "source_name": "OpenLibrary" if ol_authors else "Nom de fichier",
         }
 
@@ -977,6 +949,8 @@ def scrape_bedetheque(query: str, filename: str = "", config: dict = None) -> di
     details["bedetheque_blocked"] = bedetheque_blocked
     details["bedetheque_search_url"] = search_url
     details["error"] = error_msg
+    details["search_query"] = search_term_clean
+    details["used_groq"] = bool(groq_info)
     return details
 
 
@@ -996,6 +970,7 @@ def _build_comicinfo_bytes(meta: dict) -> bytes:
         ("Publisher", meta.get("publisher", "")),
         ("Year", str(meta.get("year", ""))),
         ("Summary", meta.get("summary", "")),
+        ("Web", meta.get("url", "") or meta.get("web", "")),
     ]
     for tag, val in mapping:
         if val:
@@ -1004,14 +979,25 @@ def _build_comicinfo_bytes(meta: dict) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+_COMPRESSED_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+
+
 def _inject_comicinfo_cbz(cbz_path: str, xml_bytes: bytes):
+    with zipfile.ZipFile(cbz_path, "r") as zin:
+        has_ci = any(os.path.basename(item.filename).lower() == "comicinfo.xml" for item in zin.infolist())
+    if not has_ci:
+        with zipfile.ZipFile(cbz_path, "a") as zout:
+            zout.writestr("ComicInfo.xml", xml_bytes, compress_type=zipfile.ZIP_DEFLATED)
+        return
     tmp_path = cbz_path + ".tmp_ci"
-    with zipfile.ZipFile(cbz_path, "r") as zin, zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+    with zipfile.ZipFile(cbz_path, "r") as zin, zipfile.ZipFile(tmp_path, "w") as zout:
         for item in zin.infolist():
             if os.path.basename(item.filename).lower() == "comicinfo.xml":
                 continue
-            zout.writestr(item, zin.read(item.filename))
-        zout.writestr("ComicInfo.xml", xml_bytes)
+            ext = os.path.splitext(item.filename)[1].lower()
+            ctype = zipfile.ZIP_STORED if ext in _COMPRESSED_EXTS else item.compress_type
+            zout.writestr(item.filename, zin.read(item.filename), compress_type=ctype)
+        zout.writestr("ComicInfo.xml", xml_bytes, compress_type=zipfile.ZIP_DEFLATED)
     os.replace(tmp_path, cbz_path)
 
 
@@ -1034,18 +1020,44 @@ def _convert_cbr_to_cbz(source_path: str, dest_cbz_path: str, xml_bytes: bytes =
         all_files = []
         for root_dir, _, files in os.walk(tmpdir):
             for fn in files:
-                if fn.lower() == "comicinfo.xml":
+                if xml_bytes is not None and fn.lower() == "comicinfo.xml":
                     continue
                 full = os.path.join(root_dir, fn)
                 rel = os.path.relpath(full, tmpdir)
                 all_files.append((rel, full))
         all_files.sort(key=lambda x: _natural_sort_key(x[0]))
-        with zipfile.ZipFile(tmp_cbz, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        with zipfile.ZipFile(tmp_cbz, "w") as zout:
             for rel, full in all_files:
-                zout.write(full, arcname=rel)
+                ext = os.path.splitext(rel)[1].lower()
+                ctype = zipfile.ZIP_STORED if ext in _COMPRESSED_EXTS else zipfile.ZIP_DEFLATED
+                zout.write(full, arcname=rel, compress_type=ctype)
             if xml_bytes:
-                zout.writestr("ComicInfo.xml", xml_bytes)
+                zout.writestr("ComicInfo.xml", xml_bytes, compress_type=zipfile.ZIP_DEFLATED)
         os.replace(tmp_cbz, dest_cbz_path)
+
+
+def convert_cbr_to_cbz_inplace(source_path: str) -> dict:
+    """Convertit un fichier CBR/RAR en CBZ dans le même dossier et supprime l'original."""
+    if not os.path.isfile(source_path):
+        raise FileNotFoundError(f"Fichier introuvable : {source_path}")
+    ext = os.path.splitext(source_path)[1].lower()
+    if ext == ".cbz":
+        return {"status": "skipped", "old_path": source_path, "new_path": source_path}
+    if ext not in (".cbr", ".rar"):
+        return {"status": "skipped", "old_path": source_path, "new_path": source_path}
+    dest_cbz = os.path.splitext(source_path)[0] + ".cbz"
+    _convert_cbr_to_cbz(source_path, dest_cbz, xml_bytes=None)
+    if not os.path.isfile(dest_cbz) or os.path.getsize(dest_cbz) == 0:
+        raise RuntimeError("Le fichier CBZ généré est vide ou absent")
+    if os.path.abspath(dest_cbz).lower() != os.path.abspath(source_path).lower():
+        os.remove(source_path)
+    return {
+        "status": "ok",
+        "old_path": source_path,
+        "new_path": dest_cbz,
+        "new_filename": os.path.basename(dest_cbz),
+        "size": os.path.getsize(dest_cbz),
+    }
 
 
 def organize_bd_to_library(
