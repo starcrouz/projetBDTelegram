@@ -4,6 +4,7 @@ venv/
 
 # ── Fichiers sensibles (credentials Telegram) ─────────────────────────────────
 config.json
+.env
 *.session
 *.session-journal
 
@@ -31,3 +32,4 @@ _fix_*.py
 Thumbs.db
 downloads/
 A_lire_yacreader/
+erotic_bds.json

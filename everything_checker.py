@@ -117,6 +117,7 @@ def search_by_keywords(filename, search_paths=None, api_url="http://localhost:80
             "json":        1,
             "count":       count,
             "path_column": 1,
+            "size_column": 1,
         }
         response = requests.get(api_url, params=params, timeout=8)
         response.raise_for_status()
