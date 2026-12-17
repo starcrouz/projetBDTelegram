@@ -732,8 +732,13 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
 <div class="modal-overlay" id="image-modal" onclick="closeModal('image-modal')" style="background: rgba(0, 0, 0, 0.88); backdrop-filter: blur(6px); z-index: 2000; cursor: zoom-out;">
     <div style="position: relative; max-width: 95vw; max-height: 95vh; display: flex; flex-direction: column; align-items: center; justify-content: center;" onclick="event.stopPropagation()">
         <button class="modal-close" onclick="closeModal('image-modal')" style="position: absolute; top: -14px; right: -14px; background: #1e293b; color: white; border: 2px solid #475569; border-radius: 50%; width: 34px; height: 34px; font-size: 20px; line-height: 1; display: flex; align-items: center; justify-content: center; z-index: 2001; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.6);" title="Fermer (Échap)">&times;</button>
-        <img id="image-modal-img" src="" alt="Pochette BD" onclick="closeModal('image-modal')" title="Cliquer sur l'image pour fermer" style="max-width: 90vw; max-height: 76vh; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,0.9); border: 1px solid #334155; display: block; cursor: zoom-out;">
-        <div id="image-modal-title" style="margin-top: 10px; color: #f1f5f9; font-size: 1rem; font-weight: 600; text-align: center; max-width: 85vw; text-shadow: 0 2px 6px rgba(0,0,0,0.9); word-break: break-word;"></div>
+        <div style="position: relative; display: flex; align-items: center; justify-content: center;">
+            <button type="button" id="image-modal-prev" onclick="event.stopPropagation(); setPreviewArchivePage((window._previewArchive?.page || 0) - 1)" style="display:none; position:absolute; left:8px; z-index:2001; background:rgba(15,23,42,0.78); color:white; border:1px solid #475569; border-radius:50%; width:40px; height:40px; font-size:18px; cursor:pointer; align-items:center; justify-content:center;" title="Page précédente (←)">◀</button>
+            <img id="image-modal-img" src="" alt="Pochette BD" onclick="if(window._previewJustSwiped){window._previewJustSwiped=false;return;} toggleImageModalFullscreen()" title="Cliquer sur l'image pour passer en plein écran (cliquer dehors pour fermer)" style="max-width: 90vw; max-height: 76vh; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,0.9); border: 1px solid #334155; display: block; cursor: zoom-in; touch-action: pan-y;">
+            <button type="button" id="image-modal-next" onclick="event.stopPropagation(); setPreviewArchivePage((window._previewArchive?.page || 0) + 1)" style="display:none; position:absolute; right:8px; z-index:2001; background:rgba(15,23,42,0.78); color:white; border:1px solid #475569; border-radius:50%; width:40px; height:40px; font-size:18px; cursor:pointer; align-items:center; justify-content:center;" title="Page suivante (→)">▶</button>
+        </div>
+        <div id="image-modal-pager" style="display:none; margin-top:6px; color:#38bdf8; font-size:12px; font-weight:600;"></div>
+        <div id="image-modal-title" style="margin-top: 6px; color: #f1f5f9; font-size: 1rem; font-weight: 600; text-align: center; max-width: 85vw; text-shadow: 0 2px 6px rgba(0,0,0,0.9); word-break: break-word;"></div>
         <div id="image-modal-actions" style="display: none; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px;"></div>
     </div>
 </div>
@@ -784,7 +789,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         <div style="overflow-y:auto; max-height:76vh; display:flex; flex-direction:column; gap:10px;">
             <div style="display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap;">
                 <div style="display:flex; flex-direction:column; align-items:center; gap:5px; width:130px; flex-shrink:0;">
-                    <img id="org-cover-img" src="" alt="Couverture" onclick="openImagePreview(this.src, (document.getElementById('org-series').value || 'BD') + ' — ' + (document.getElementById('org-page-lbl')?.innerText || ''))" title="Cliquer pour voir cette page en grand" style="width:130px; height:175px; object-fit:contain; border-radius:6px; border:1px solid #475569; background:#020617; cursor:zoom-in;" onerror="this.style.display='none'">
+                    <img id="org-cover-img" src="" alt="Couverture" onclick="openOrganizeImagePreview()" title="Cliquer pour voir et feuilleter en grand" style="width:130px; height:175px; object-fit:contain; border-radius:6px; border:1px solid #475569; background:#020617; cursor:zoom-in;" onerror="this.style.display='none'">
                     <div id="org-pager-wrap" style="display:none; width:100%; flex-direction:column; gap:4px;">
                         <input type="range" id="org-page-slider" min="0" max="0" value="0" style="width:100%; accent-color:#38bdf8; cursor:pointer;" oninput="const l=document.getElementById('org-page-lbl'); if(l) l.innerText=(parseInt(this.value)+1)+'/'+orgTotalPages;" onchange="setOrganizePage(parseInt(this.value))" title="Parcourir la BD">
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
@@ -900,7 +905,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
     }, { rootMargin: '350px 0px', threshold: 0.01 }) : null;
 
     function observeLazyImages(container) {
-        if (!container) return;
+        if (!container || window._scrapConvertingCbz) return;
         const imgs = container.querySelectorAll('img.lazy-cover[data-src]');
         imgs.forEach(img => {
             if (lazyImgObserver) {
@@ -2128,14 +2133,34 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
       if (!title || title.length < 2) return null;
       return 'https://www.google.com/search?q=' + encodeURIComponent('site:bedetheque.com ' + title);
     }
-    function closeModal(id) { document.getElementById(id).style.display='none'; }
+    function closeModal(id) {
+        if (id === 'image-modal') {
+            if (document.fullscreenElement && document.fullscreenElement.id === 'image-modal') {
+                document.exitFullscreen().catch(() => {});
+            }
+            if (typeof _setPreviewFullscreenState === 'function') _setPreviewFullscreenState(false);
+        }
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    }
     document.addEventListener('keydown', e=>{ 
         if(e.key==='Escape') { 
             closeModal('settings-modal'); 
             closeModal('search-modal'); 
             closeModal('downloads-modal'); 
             closeModal('image-modal'); 
-        } 
+            return;
+        }
+        const imgModal = document.getElementById('image-modal');
+        if (imgModal && imgModal.style.display === 'flex' && window._previewArchive) {
+            if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setPreviewArchivePage(window._previewArchive.page - 1);
+            } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setPreviewArchivePage(window._previewArchive.page + 1);
+            }
+        }
     });
 
     let currentPreviewMsgId = null;
@@ -2173,14 +2198,179 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         `;
     }
 
-    function openImagePreview(src, title, msgId = null) {
+    window._previewArchive = null;
+    window._previewJustSwiped = false;
+    window._previewFullscreen = false;
+
+    function _setPreviewFullscreenState(isFs) {
+        window._previewFullscreen = !!isFs;
+        const modal = document.getElementById('image-modal');
+        const img = document.getElementById('image-modal-img');
+        const titleEl = document.getElementById('image-modal-title');
+        const actionsEl = document.getElementById('image-modal-actions');
+        if (modal) {
+            modal.style.background = isFs ? '#000' : 'rgba(0, 0, 0, 0.88)';
+            const wrap = modal.firstElementChild;
+            if (wrap) {
+                wrap.style.maxWidth = isFs ? '100vw' : '95vw';
+                wrap.style.maxHeight = isFs ? '100vh' : '95vh';
+            }
+        }
+        if (img) {
+            img.style.maxWidth = isFs ? '100vw' : '90vw';
+            img.style.maxHeight = isFs ? '96vh' : '76vh';
+            img.style.borderRadius = isFs ? '0' : '8px';
+            img.style.border = isFs ? 'none' : '1px solid #334155';
+            img.style.cursor = isFs ? 'zoom-out' : 'zoom-in';
+            img.title = isFs
+                ? 'Cliquer sur l\'image pour quitter le plein écran (cliquer dehors pour fermer)'
+                : 'Cliquer sur l\'image pour passer en plein écran (cliquer dehors pour fermer)';
+        }
+        if (titleEl) titleEl.style.display = isFs ? 'none' : 'block';
+        if (actionsEl && isFs) actionsEl.style.display = 'none';
+        else if (!isFs) renderImageModalActions();
+    }
+
+    function toggleImageModalFullscreen() {
+        const modal = document.getElementById('image-modal');
+        if (!modal) return;
+        const goingFs = !window._previewFullscreen;
+        _setPreviewFullscreenState(goingFs);
+        if (goingFs) {
+            if (modal.requestFullscreen && !document.fullscreenElement) {
+                modal.requestFullscreen().catch(() => {});
+            }
+        } else {
+            if (document.fullscreenElement && document.fullscreenElement.id === 'image-modal') {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+        const modal = document.getElementById('image-modal');
+        if (!document.fullscreenElement && window._previewFullscreen && modal && modal.style.display === 'flex') {
+            _setPreviewFullscreenState(false);
+        }
+    });
+
+    function _updatePreviewArchiveControls() {
+        const prevBtn = document.getElementById('image-modal-prev');
+        const nextBtn = document.getElementById('image-modal-next');
+        const pagerEl = document.getElementById('image-modal-pager');
+        const arch = window._previewArchive;
+        if (!arch || !arch.total || arch.total <= 1) {
+            if (prevBtn) prevBtn.style.display = 'none';
+            if (nextBtn) nextBtn.style.display = 'none';
+            if (pagerEl) pagerEl.style.display = 'none';
+            return;
+        }
+        if (prevBtn) {
+            prevBtn.style.display = 'flex';
+            prevBtn.disabled = arch.page <= 0;
+            prevBtn.style.opacity = arch.page <= 0 ? '0.35' : '1';
+        }
+        if (nextBtn) {
+            nextBtn.style.display = 'flex';
+            nextBtn.disabled = arch.page >= arch.total - 1;
+            nextBtn.style.opacity = arch.page >= arch.total - 1 ? '0.35' : '1';
+        }
+        if (pagerEl) {
+            pagerEl.style.display = 'block';
+            pagerEl.textContent = `Page ${arch.page + 1} / ${arch.total}  (← / → ou glisser)`;
+        }
+    }
+
+    const _previewPreloaded = new Set();
+    function _preloadPreviewPage(path, pageIdx, total) {
+        if (!path || pageIdx < 0 || pageIdx >= total) return;
+        const url = `/api/archive/page?path=${encodeURIComponent(path)}&page=${pageIdx}`;
+        if (_previewPreloaded.has(url)) return;
+        _previewPreloaded.add(url);
+        const im = new Image();
+        im.src = url;
+    }
+
+    function setPreviewArchivePage(pageIdx) {
+        const arch = window._previewArchive;
+        if (!arch || !arch.path || arch.total <= 0) return;
+        const next = Math.max(0, Math.min(arch.total - 1, pageIdx));
+        if (next === arch.page) return;
+        arch.page = next;
+        const img = document.getElementById('image-modal-img');
+        if (img) img.src = `/api/archive/page?path=${encodeURIComponent(arch.path)}&page=${next}`;
+        const titleEl = document.getElementById('image-modal-title');
+        if (titleEl) titleEl.textContent = arch.baseTitle ? `${arch.baseTitle} — ${next + 1}/${arch.total}` : `${next + 1}/${arch.total}`;
+        _updatePreviewArchiveControls();
+        _preloadPreviewPage(arch.path, next + 1, arch.total);
+        _preloadPreviewPage(arch.path, next - 1, arch.total);
+        if (document.getElementById('organize-modal')?.style.display === 'flex' && currentOrganizeSource === arch.path) {
+            setOrganizePage(next);
+        }
+    }
+
+    async function openLocalArchivePreview(path, title, coverUrl) {
+        if (!path || !coverUrl) return;
+        const arch = { path, page: 0, total: 0, baseTitle: title || '' };
+        openImagePreview(coverUrl, title || '', null, arch);
+        try {
+            const res = await fetch(`/api/archive/inspect?path=${encodeURIComponent(path)}`);
+            if (!res.ok) return;
+            const info = await res.json();
+            const total = info.pages_count || 0;
+            if (total > 1 && window._previewArchive && window._previewArchive.path === path && document.getElementById('image-modal')?.style.display === 'flex') {
+                window._previewArchive.total = total;
+                const titleEl = document.getElementById('image-modal-title');
+                if (titleEl) titleEl.textContent = title ? `${title} — 1/${total}` : `1/${total}`;
+                _updatePreviewArchiveControls();
+                _preloadPreviewPage(path, 1, total);
+            }
+        } catch (e) {}
+    }
+
+    function openOrganizeImagePreview() {
+        const imgEl = document.getElementById('org-cover-img');
+        if (!imgEl || !imgEl.src) return;
+        const baseTitle = document.getElementById('org-series')?.value.trim() || 'BD';
+        const arch = (currentOrganizeSource && orgTotalPages > 1)
+            ? { path: currentOrganizeSource, page: orgCurrentPage || 0, total: orgTotalPages, baseTitle }
+            : null;
+        const title = arch ? `${baseTitle} — ${arch.page + 1}/${arch.total}` : baseTitle;
+        openImagePreview(imgEl.src, title, null, arch);
+        if (arch) _preloadPreviewPage(arch.path, arch.page + 1, arch.total);
+    }
+
+    (function initImageModalSwipe() {
+        const img = document.getElementById('image-modal-img');
+        if (!img) return;
+        let startX = 0, startY = 0;
+        img.addEventListener('touchstart', (e) => {
+            if (!e.touches || !e.touches.length) return;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+        }, { passive: true });
+        img.addEventListener('touchend', (e) => {
+            if (!window._previewArchive || !e.changedTouches || !e.changedTouches.length) return;
+            const dx = e.changedTouches[0].clientX - startX;
+            const dy = e.changedTouches[0].clientY - startY;
+            if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                window._previewJustSwiped = true;
+                setTimeout(() => { window._previewJustSwiped = false; }, 250);
+                setPreviewArchivePage(window._previewArchive.page + (dx < 0 ? 1 : -1));
+            }
+        }, { passive: true });
+    })();
+
+    function openImagePreview(src, title, msgId = null, archiveOpts = null) {
         if (!src) return;
         const modal = document.getElementById('image-modal');
         const img = document.getElementById('image-modal-img');
         const titleEl = document.getElementById('image-modal-title');
         currentPreviewMsgId = msgId;
+        window._previewArchive = archiveOpts ? { ...archiveOpts } : null;
         img.src = src;
         titleEl.textContent = title || '';
+        _updatePreviewArchiveControls();
         renderImageModalActions();
         modal.style.display = 'flex';
     }
@@ -2427,12 +2617,13 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 const sep = r.path && !r.path.endsWith('\\') && !r.path.endsWith('/') ? '\\' : '';
                 const fullPath = r.path + sep + r.filename;
                 const coverUrl = `/api/local_cover?path=${encodeURIComponent(fullPath)}`;
+                const thumbUrl = `${coverUrl}&thumb=1`;
                 const canExtract = ['CBZ', 'ZIP', 'CBR', 'RAR'].includes(ext);
                 const sizeStr = (r.size / 1024 / 1024).toFixed(1) + ' Mo';
 
                 const placeholder = `<div class="cover" style="display:flex;flex-direction:column;align-items:center;justify-content:center;color:#64748b;background:#0f172a;cursor:default;"><span style="font-size:2.4rem;opacity:0.6;">📚</span><span style="font-size:11px;margin-top:6px;color:#94a3b8;font-weight:600;">${ext || 'LOCAL'}</span></div>`;
                 const imgHtml = canExtract
-                    ? `<img class="cover" src="${coverUrl}" loading="lazy" alt="" data-src="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" onclick="openImagePreview(this.dataset.src, this.dataset.title)" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="cover" style="display:none;flex-direction:column;align-items:center;justify-content:center;color:#64748b;background:#0f172a;cursor:default;"><span style="font-size:2.4rem;opacity:0.6;">📚</span><span style="font-size:11px;margin-top:6px;color:#94a3b8;font-weight:600;">${ext}</span></div>`
+                    ? `<img class="cover" src="${thumbUrl}" loading="lazy" alt="" data-path="${escAttr(fullPath)}" data-src="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" onclick="openLocalArchivePreview(this.dataset.path, this.dataset.title, this.dataset.src)" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="cover" style="display:none;flex-direction:column;align-items:center;justify-content:center;color:#64748b;background:#0f172a;cursor:default;"><span style="font-size:2.4rem;opacity:0.6;">📚</span><span style="font-size:11px;margin-top:6px;color:#94a3b8;font-weight:600;">${ext}</span></div>`
                     : placeholder;
 
                 return `<div class="card" style="cursor:default;">
@@ -2461,11 +2652,12 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             const sep = r.path && !r.path.endsWith('\\') && !r.path.endsWith('/') ? '\\' : '';
             const fullPath = r.path + sep + r.filename;
             const coverUrl = `/api/local_cover?path=${encodeURIComponent(fullPath)}`;
+            const thumbUrl = `${coverUrl}&thumb=1`;
             const canExtract = ['CBZ', 'ZIP', 'CBR', 'RAR'].includes(ext);
 
             const thumbFallback = `<div style="width:42px; height:56px; border-radius:4px; background:#0f172a; border:1px solid #334155; display:flex; align-items:center; justify-content:center; color:#64748b; font-size:18px; flex-shrink:0;">📚</div>`;
             const thumbHtml = canExtract
-                ? `<img src="${coverUrl}" loading="lazy" alt="" data-src="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" onclick="openImagePreview(this.dataset.src, this.dataset.title)" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" style="width:42px; height:56px; object-fit:cover; object-position:left center; border-radius:4px; background:#0f172a; cursor:zoom-in; flex-shrink:0;"><div style="display:none; width:42px; height:56px; border-radius:4px; background:#0f172a; border:1px solid #334155; align-items:center; justify-content:center; color:#64748b; font-size:18px; flex-shrink:0;">📚</div>`
+                ? `<img src="${thumbUrl}" loading="lazy" alt="" data-path="${escAttr(fullPath)}" data-src="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" onclick="openLocalArchivePreview(this.dataset.path, this.dataset.title, this.dataset.src)" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" style="width:42px; height:56px; object-fit:cover; object-position:left center; border-radius:4px; background:#0f172a; cursor:zoom-in; flex-shrink:0;"><div style="display:none; width:42px; height:56px; border-radius:4px; background:#0f172a; border:1px solid #334155; align-items:center; justify-content:center; color:#64748b; font-size:18px; flex-shrink:0;">📚</div>`
                 : thumbFallback;
 
             return `<div style="display:flex; align-items:center; background:#1e293b; padding:10px 15px; border-radius:6px; border-left: 4px solid #3b82f6; gap: 15px;">
@@ -3701,10 +3893,14 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
 
     /* === VUE PLEIN ECRAN : FILE D'ATTENTE A SCRAPPER / CLASSER === */
     let scrapViewMode = localStorage.getItem('scrapViewMode') || 'grid';
+    let scrapSortOrder = localStorage.getItem('scrapSortOrder') || 'alpha_asc';
     let scrapEroticFilter = 'safe'; // 'safe' (défaut à l'ouverture), 'erotic', 'all'
     let scrapSelectedPaths = new Set();
     let scrapLastCheckedPath = null;
     let lastUnscrapedItems = [];
+    const SCRAP_PAGE_SIZE = 60;
+    let scrapRenderLimit = SCRAP_PAGE_SIZE;
+    let _scrapSortedFiltered = [];
 
     function toggleScrapView() {
         if (currentView === 'scrap') {
@@ -3721,10 +3917,18 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         renderUnscrapedBds();
     }
 
+    function setScrapSortOrder(order) {
+        scrapSortOrder = order || 'alpha_asc';
+        localStorage.setItem('scrapSortOrder', scrapSortOrder);
+        scrapRenderLimit = SCRAP_PAGE_SIZE;
+        renderUnscrapedBds();
+    }
+
     async function loadUnscrapedBds() {
         const viewEl = document.getElementById('scrap-view');
         if (!viewEl) return;
         const q = document.getElementById('scrap-search-input')?.value.trim() || '';
+        scrapRenderLimit = SCRAP_PAGE_SIZE;
         viewEl.innerHTML = `<div style="color:#94a3b8; padding:20px;">⏳ Chargement des BD non scrappées...</div>`;
         try {
             const res = await fetch(`/api/unscraped_bds?q=${encodeURIComponent(q)}`);
@@ -3738,6 +3942,7 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
 
     function setScrapEroticFilter(mode) {
         scrapEroticFilter = mode;
+        scrapRenderLimit = SCRAP_PAGE_SIZE;
         renderUnscrapedBds();
     }
 
@@ -3755,20 +3960,35 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                     else scrapSelectedPaths.delete(list[k]);
                 }
                 scrapLastCheckedPath = path;
+                const sy = window.scrollY;
                 renderUnscrapedBds();
+                window.scrollTo(0, sy);
                 return;
             }
         }
         if (checked) scrapSelectedPaths.add(path);
         else scrapSelectedPaths.delete(path);
         scrapLastCheckedPath = path;
+        const sy = window.scrollY;
         renderUnscrapedBds();
+        window.scrollTo(0, sy);
     }
 
     function clearScrapSelection() {
         scrapSelectedPaths.clear();
         scrapLastCheckedPath = null;
         renderUnscrapedBds();
+    }
+
+    function cancelScrapConvertToCbz() {
+        if (!window._scrapConvertingCbz) return;
+        window._scrapCancelConvert = true;
+        const btn = document.getElementById('scrap-cancel-cbz-btn');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = '⏹ Annulation...';
+        }
+        showToast('⏹ Annulation demandée (arrêt après les fichiers en cours)...', 'info');
     }
 
     async function convertSelectedScrapToCbz() {
@@ -3780,53 +4000,129 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             return;
         }
         window._scrapConvertingCbz = true;
+        window._scrapCancelConvert = false;
         window._scrapConvertProgress = { done: 0, total: cbrPaths.length };
+        // Libère immédiatement les connexions HTTP occupées par les miniatures en attente de chargement
+        document.querySelectorAll('#scrap-view img.lazy-cover:not(.loaded)').forEach(img => {
+            if (img.getAttribute('src')) {
+                img.dataset.src = img.getAttribute('src');
+                img.removeAttribute('src');
+            }
+        });
         renderUnscrapedBds();
         let okCount = 0;
         let errCount = 0;
+        const queue = cbrPaths.slice();
+        const CONCURRENCY = Math.min(2, queue.length);
         try {
-            for (const p of cbrPaths) {
-                try {
-                    const res = await fetch('/api/scrap/convert_cbz', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({ paths: [p] })
-                    });
-                    const d = await res.json();
-                    if (d.status === 'ok' && d.converted && d.converted.length) {
-                        const hit = d.converted[0];
-                        const pLow = p.toLowerCase();
-                        lastUnscrapedItems.forEach(it => {
-                            if ((it.full_path || '').toLowerCase() === pLow) {
-                                it.full_path = hit.new_path;
-                                it.filename = hit.new_filename;
-                                it.ext = 'CBZ';
-                                if (hit.size) it.size = hit.size;
-                            }
+            async function worker() {
+                while (queue.length > 0 && !window._scrapCancelConvert) {
+                    const p = queue.shift();
+                    try {
+                        const res = await fetch('/api/scrap/convert_cbz', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({ paths: [p] })
                         });
-                        okCount++;
-                    } else if (d.errors && d.errors.length) {
+                        const d = await res.json();
+                        if (d.status === 'ok' && d.converted && d.converted.length) {
+                            const hit = d.converted[0];
+                            const pLow = p.toLowerCase();
+                            lastUnscrapedItems.forEach(it => {
+                                if ((it.full_path || '').toLowerCase() === pLow) {
+                                    it.full_path = hit.new_path;
+                                    it.filename = hit.new_filename;
+                                    it.ext = 'CBZ';
+                                    if (hit.size) it.size = hit.size;
+                                }
+                            });
+                            okCount++;
+                        } else if (d.errors && d.errors.length) {
+                            errCount++;
+                        }
+                    } catch (e) {
                         errCount++;
                     }
-                } catch (e) {
-                    errCount++;
+                    scrapSelectedPaths.delete(p);
+                    window._scrapConvertProgress.done++;
+                    const done = window._scrapConvertProgress.done;
+                    const total = window._scrapConvertProgress.total;
+                    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+                    const btn = document.getElementById('scrap-convert-cbz-btn');
+                    if (btn) {
+                        const rem = Array.from(scrapSelectedPaths).filter(x => /\.(cbr|rar)$/i.test(x)).length;
+                        btn.textContent = `⏳ Conversion (${rem} restant(s))...`;
+                        const progSpan = btn.previousElementSibling;
+                        if (progSpan && progSpan.tagName === 'SPAN') {
+                            progSpan.textContent = `⏳ ${done}/${total} (${pct}%)`;
+                        }
+                    }
                 }
-                scrapSelectedPaths.delete(p);
-                window._scrapConvertProgress.done++;
-                const sy = window.scrollY;
-                renderUnscrapedBds();
-                window.scrollTo(0, sy);
             }
-            const msg = `✅ ${okCount} CBR converti(s) en CBZ` + (errCount ? ` (${errCount} erreur(s))` : '');
-            showToast(msg, errCount ? 'warning' : 'success');
+            await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+            if (window._scrapCancelConvert) {
+                const msg = `⏹ Conversion annulée (${okCount} CBR converti(s)` + (errCount ? `, ${errCount} erreur(s)` : '') + ')';
+                showToast(msg, 'warning');
+            } else {
+                const msg = `✅ ${okCount} CBR converti(s) en CBZ` + (errCount ? ` (${errCount} erreur(s))` : '');
+                showToast(msg, errCount ? 'warning' : 'success');
+            }
         } finally {
             window._scrapConvertingCbz = false;
+            window._scrapCancelConvert = false;
             window._scrapConvertProgress = null;
             scrapLastCheckedPath = null;
             const sy = window.scrollY;
             renderUnscrapedBds();
             window.scrollTo(0, sy);
         }
+    }
+
+    async function deleteSelectedScrapBds() {
+        if (window._scrapConvertingCbz) return;
+        const paths = Array.from(scrapSelectedPaths);
+        if (!paths.length) return;
+        const previewNames = paths.slice(0, 5).map(p => '• ' + escAttr(p.split(/[\\/]/).pop())).join('\n');
+        const moreTxt = paths.length > 5 ? `\n...et ${paths.length - 5} autre(s)` : '';
+        const choice = await customConfirm(`Supprimer définitivement ${paths.length} BD sélectionnée(s) ?\n\n<span style="font-size:12px;color:#cbd5e1;">${previewNames}${moreTxt}</span>`);
+        if (choice !== 'continue') return;
+
+        let okCount = 0;
+        let errCount = 0;
+        const deletedLow = new Set();
+        const queue = paths.slice();
+        async function worker() {
+            while (queue.length > 0) {
+                const p = queue.shift();
+                try {
+                    const r = await fetch('/api/delete_local_file', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ path: p })
+                    });
+                    const res = await r.json();
+                    if (res.status === 'ok') {
+                        okCount++;
+                        deletedLow.add(p.toLowerCase());
+                        scrapSelectedPaths.delete(p);
+                    } else {
+                        errCount++;
+                    }
+                } catch (e) {
+                    errCount++;
+                }
+            }
+        }
+        await Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => worker()));
+        if (deletedLow.size > 0) {
+            lastUnscrapedItems = (lastUnscrapedItems || []).filter(it => !deletedLow.has((it.full_path || '').toLowerCase()));
+        }
+        scrapLastCheckedPath = null;
+        const sy = window.scrollY;
+        renderUnscrapedBds();
+        window.scrollTo(0, sy);
+        const msg = `🗑️ ${okCount} BD supprimée(s)` + (errCount ? ` (${errCount} erreur(s))` : '');
+        showToast(msg, errCount ? 'warning' : 'success');
     }
 
     async function applyScrapErotic(paths, erotic) {
@@ -3863,9 +4159,31 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
 
         const eroticCount = lastUnscrapedItems.filter(r => r.erotic).length;
         const safeCount = lastUnscrapedItems.length - eroticCount;
-        const filteredItems = scrapEroticFilter === 'erotic'
+        const filteredItems = (scrapEroticFilter === 'erotic'
             ? lastUnscrapedItems.filter(r => r.erotic)
-            : (scrapEroticFilter === 'safe' ? lastUnscrapedItems.filter(r => !r.erotic) : lastUnscrapedItems);
+            : (scrapEroticFilter === 'safe' ? lastUnscrapedItems.filter(r => !r.erotic) : lastUnscrapedItems)
+        ).slice();
+
+        filteredItems.sort((a, b) => {
+            if (scrapSortOrder === 'alpha_desc') {
+                return (b.filename || '').localeCompare(a.filename || '', 'fr', { sensitivity: 'base' });
+            }
+            if (scrapSortOrder === 'date_asc') {
+                return (a.mtime || 0) - (b.mtime || 0);
+            }
+            if (scrapSortOrder === 'date_desc') {
+                return (b.mtime || 0) - (a.mtime || 0);
+            }
+            if (scrapSortOrder === 'size_desc') {
+                return (b.size || 0) - (a.size || 0);
+            }
+            if (scrapSortOrder === 'size_asc') {
+                return (a.size || 0) - (b.size || 0);
+            }
+            return (a.filename || '').localeCompare(b.filename || '', 'fr', { sensitivity: 'base' });
+        });
+
+        _scrapSortedFiltered = filteredItems;
         window._scrapFilteredPaths = filteredItems.map(r => r.full_path);
 
         const selCbrCount = Array.from(scrapSelectedPaths).filter(p => /\.(cbr|rar)$/i.test(p)).length;
@@ -3876,8 +4194,10 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 <span style="color:#e9d5ff; font-size:12px; font-weight:600;">${scrapSelectedPaths.size} sélectionnée(s)</span>
                 ${convProg ? `<span style="color:#38bdf8; font-size:12px; font-weight:600;">⏳ ${convProg.done}/${convProg.total} (${convPct}%)</span>` : ''}
                 ${selCbrCount > 0 ? `<button type="button" class="btn" id="scrap-convert-cbz-btn" onclick="convertSelectedScrapToCbz()" ${window._scrapConvertingCbz ? 'disabled' : ''} style="padding:4px 10px; font-size:11px; background:#0284c7; color:white; border:none;" title="Convertir les CBR sélectionnés en CBZ sur place">${window._scrapConvertingCbz ? `⏳ Conversion (${selCbrCount} restant(s))...` : `📦 Convertir en CBZ (${selCbrCount})`}</button>` : ''}
+                ${window._scrapConvertingCbz ? `<button type="button" class="btn" id="scrap-cancel-cbz-btn" onclick="cancelScrapConvertToCbz()" ${window._scrapCancelConvert ? 'disabled' : ''} style="padding:4px 10px; font-size:11px; background:#dc2626; color:white; border:none;" title="Arrêter la file de conversion après les fichiers en cours">${window._scrapCancelConvert ? '⏹ Annulation...' : '⏹ Annuler'}</button>` : ''}
                 <button type="button" class="btn" onclick="applyScrapErotic(Array.from(scrapSelectedPaths), true)" style="padding:4px 10px; font-size:12px; background:#be185d; color:white; border:none;" title="Classer en 🔞">🔞</button>
                 <button type="button" class="btn" onclick="applyScrapErotic(Array.from(scrapSelectedPaths), false)" style="padding:4px 10px; font-size:12px; background:#0f766e; color:white; border:none;" title="Repasser en standard">🟢</button>
+                <button type="button" class="btn" onclick="deleteSelectedScrapBds()" ${window._scrapConvertingCbz ? 'disabled' : ''} style="padding:4px 10px; font-size:11px; background:#991b1b; color:white; border:none;" title="Supprimer définitivement les BD sélectionnées">🗑️ Supprimer (${scrapSelectedPaths.size})</button>
                 <button type="button" class="btn" onclick="clearScrapSelection()" style="padding:4px 10px; font-size:11px; background:#334155; color:#cbd5e1; border:none;">✖ Tout décocher</button>
             </div>` : '';
 
@@ -3887,6 +4207,14 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
                 <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                     <input type="text" id="scrap-search-input" value="${escAttr(q)}" placeholder="Filtrer par titre..." style="min-width:160px; width:200px;" onkeydown="if(event.key==='Enter') loadUnscrapedBds()">
                     <button type="button" class="btn btn-primary" onclick="loadUnscrapedBds()">🔍</button>
+                    <select id="scrap-sort-select" onchange="setScrapSortOrder(this.value)" title="Ordre d'affichage" style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:5px 8px; font-size:12px;">
+                        <option value="alpha_asc" ${scrapSortOrder==='alpha_asc' ? 'selected' : ''}>🔤 A → Z</option>
+                        <option value="alpha_desc" ${scrapSortOrder==='alpha_desc' ? 'selected' : ''}>🔤 Z → A</option>
+                        <option value="date_asc" ${scrapSortOrder==='date_asc' ? 'selected' : ''}>🕒 Plus ancienne → récente</option>
+                        <option value="date_desc" ${scrapSortOrder==='date_desc' ? 'selected' : ''}>🕒 Plus récente → ancienne</option>
+                        <option value="size_desc" ${scrapSortOrder==='size_desc' ? 'selected' : ''}>💾 Plus lourde → légère</option>
+                        <option value="size_asc" ${scrapSortOrder==='size_asc' ? 'selected' : ''}>💾 Plus légère → lourde</option>
+                    </select>
                     <button type="button" class="btn" onclick="setScrapEroticFilter('safe')" style="padding:5px 9px; font-size:12px; ${btnStyle(scrapEroticFilter==='safe', '#0f766e')}" title="Afficher les BD standard">🟢 Standard (${safeCount})</button>
                     <button type="button" class="btn" onclick="setScrapEroticFilter('erotic')" style="padding:5px 9px; font-size:12px; ${btnStyle(scrapEroticFilter==='erotic', '#be185d')}" title="Afficher uniquement 🔞">🔞 (${eroticCount})</button>
                     <button type="button" class="btn" onclick="setScrapEroticFilter('all')" style="padding:5px 9px; font-size:12px; ${btnStyle(scrapEroticFilter==='all')}" title="Afficher toutes les BD">📚 Tout (${lastUnscrapedItems.length})</button>
@@ -3903,53 +4231,95 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             return;
         }
 
-        if (isGrid) {
-            const cardsHtml = filteredItems.map(r => {
-                const cleanName = r.filename.replace(/_/g, ' ').replace(/\.(cbz|cbr)$/i, '');
-                const coverUrl = `/api/local_cover?path=${encodeURIComponent(r.full_path)}`;
-                const sizeStr = (r.size / 1024 / 1024).toFixed(1) + ' Mo';
-                const tomeBadge = r.parsed && r.parsed.tome !== null ? `<span class="badge" style="background:#1e293b; color:#38bdf8; border:1px solid #38bdf840;">T${String(r.parsed.tome).padStart(2,'0')}</span>` : '';
-                const isSel = scrapSelectedPaths.has(r.full_path);
-                return `<div class="card" style="cursor:default; ${isSel ? 'outline:2px solid #ec4899;' : ''}">
-                    <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onclick="toggleScrapSelect(this.dataset.path, this.checked, event)" title="Sélectionner" style="position:absolute; top:7px; left:7px; z-index:12; width:17px; height:17px; accent-color:#ec4899; cursor:pointer;">
-                    <img class="cover lazy-cover" data-src="${escAttr(coverUrl)}" data-cover="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" alt="" onload="this.classList.add('loaded')" onclick="openImagePreview(this.dataset.cover, this.dataset.title)" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
-                    <div class="cover" style="display:none;flex-direction:column;align-items:center;justify-content:center;color:#64748b;background:#0f172a;"><span style="font-size:2.2rem;opacity:0.6;">📚</span><span style="font-size:11px;margin-top:6px;">${r.ext}</span></div>
-                    <div class="card-info">
-                        <div class="card-title" data-fn="${escAttr(r.full_path)}" onmouseenter="showTip(this.dataset.fn)" onmouseleave="hideTip()">
-                            <span style="font-size:9px; background:#334155; padding:2px 4px; border-radius:4px; margin-right:4px;">${r.ext}</span>${escAttr(cleanName)}
-                        </div>
-                        <div class="card-meta">${sizeStr}</div>
-                        <div class="card-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escAttr(r.path)}">${escAttr(r.path)}</div>
-                        <div style="display:flex; gap:5px; align-items:center; margin-top:4px; flex-wrap:wrap;">
-                            ${tomeBadge}
-                            <button type="button" class="btn" style="padding:3px 7px; font-size:10px; background:#0284c7; color:white; border:none;" data-path="${escAttr(r.full_path)}" data-name="${escAttr(r.filename)}" onclick="openOrganizeModal(this.dataset.path, this.dataset.name)">🏷️ Scrapper & Classer</button>
-                        </div>
-                    </div>
-                </div>`;
-            }).join('');
-            viewEl.innerHTML = headerHtml + `<div class="grid" style="padding:0;">${cardsHtml}</div>`;
-            observeLazyImages(viewEl);
-            return;
-        }
-
-        const rowsHtml = filteredItems.map(r => {
-            const cleanName = r.filename.replace(/_/g, ' ').replace(/\.(cbz|cbr)$/i, '');
-            const coverUrl = `/api/local_cover?path=${encodeURIComponent(r.full_path)}`;
-            const sizeStr = (r.size / 1024 / 1024).toFixed(1) + ' Mo';
-            const isSel = scrapSelectedPaths.has(r.full_path);
-            return `<div style="display:flex; align-items:center; background:#1e293b; padding:10px 14px; border-radius:6px; border-left:4px solid ${r.erotic ? '#ec4899' : '#8b5cf6'}; gap:12px;">
-                <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onclick="toggleScrapSelect(this.dataset.path, this.checked, event)" title="Sélectionner" style="width:17px; height:17px; accent-color:#ec4899; cursor:pointer; flex-shrink:0;">
-                <img class="lazy-cover" data-src="${escAttr(coverUrl)}" data-cover="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" alt="" onload="this.classList.add('loaded')" onclick="openImagePreview(this.dataset.cover, this.dataset.title)" onerror="this.style.display='none'" style="width:42px; height:56px; object-fit:cover; object-position:left center; border-radius:4px; background:#0f172a; cursor:zoom-in; flex-shrink:0;">
-                <div style="flex:1; min-width:0;">
-                    <div style="font-weight:bold; color:white; font-size:13px;"><span style="font-size:9px; background:#334155; padding:2px 4px; border-radius:4px; margin-right:5px;">${r.ext}</span>${escAttr(cleanName)}</div>
-                    <div style="color:#94a3b8; font-size:11px; margin-top:2px; word-break:break-all;">${escAttr(r.path)}</div>
-                </div>
-                <div style="color:#94a3b8; font-size:12px; min-width:60px; text-align:right;">${sizeStr}</div>
-                <button type="button" class="btn" style="padding:5px 10px; font-size:11px; background:#0284c7; color:white; border:none;" data-path="${escAttr(r.full_path)}" data-name="${escAttr(r.filename)}" onclick="openOrganizeModal(this.dataset.path, this.dataset.name)">🏷️ Scrapper & Classer</button>
-            </div>`;
-        }).join('');
-        viewEl.innerHTML = headerHtml + rowsHtml;
+        const visibleItems = filteredItems.slice(0, scrapRenderLimit);
+        const itemsHtml = visibleItems.map(r => _buildScrapItemHtml(r, isGrid)).join('');
+        const containerHtml = isGrid
+            ? `<div id="scrap-items-container" class="grid" style="padding:0;">${itemsHtml}</div>`
+            : `<div id="scrap-items-container" style="display:flex; flex-direction:column; gap:8px;">${itemsHtml}</div>`;
+        const hasMore = visibleItems.length < filteredItems.length;
+        const sentinelHtml = hasMore
+            ? `<div id="scrap-lazy-sentinel" style="text-align:center; padding:18px; color:#94a3b8; font-size:12px;">⏳ Chargement progressif (${visibleItems.length} / ${filteredItems.length})... <button type="button" class="btn" onclick="showAllScrapItems()" style="margin-left:10px; padding:3px 9px; font-size:11px; background:#334155; color:#e2e8f0; border:none;">Tout afficher</button></div>`
+            : '';
+        viewEl.innerHTML = headerHtml + containerHtml + sentinelHtml;
         observeLazyImages(viewEl);
+        _observeScrapSentinel();
+    }
+
+    function _buildScrapItemHtml(r, isGrid) {
+        const cleanName = r.filename.replace(/_/g, ' ').replace(/\.(cbz|cbr)$/i, '');
+        const coverUrl = `/api/local_cover?path=${encodeURIComponent(r.full_path)}`;
+        const thumbUrl = `${coverUrl}&thumb=1`;
+        const sizeStr = (r.size / 1024 / 1024).toFixed(1) + ' Mo';
+        const isSel = scrapSelectedPaths.has(r.full_path);
+        if (isGrid) {
+            const tomeBadge = r.parsed && r.parsed.tome !== null ? `<span class="badge" style="background:#1e293b; color:#38bdf8; border:1px solid #38bdf840;">T${String(r.parsed.tome).padStart(2,'0')}</span>` : '';
+            return `<div class="card" data-path="${escAttr(r.full_path)}" onclick="if(event.target.closest('button,input,a'))return; toggleScrapSelect(this.dataset.path, !scrapSelectedPaths.has(this.dataset.path), event)" style="cursor:pointer; ${isSel ? 'outline:2px solid #ec4899;' : ''}">
+                <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onclick="event.stopPropagation(); toggleScrapSelect(this.dataset.path, this.checked, event)" title="Sélectionner" style="position:absolute; top:7px; left:7px; z-index:12; width:17px; height:17px; accent-color:#ec4899; cursor:pointer;">
+                <button type="button" data-path="${escAttr(r.full_path)}" data-cover="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" onclick="event.stopPropagation(); openLocalArchivePreview(this.dataset.path, this.dataset.title, this.dataset.cover)" title="Voir en grand et feuilleter" style="position:absolute; top:7px; right:7px; z-index:12; background:rgba(15,23,42,0.82); color:#f8fafc; border:1px solid #475569; border-radius:6px; padding:2px 6px; font-size:12px; line-height:1.2; cursor:zoom-in;">🔍</button>
+                <img class="cover lazy-cover" data-src="${escAttr(thumbUrl)}" alt="" onload="this.classList.add('loaded')" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+                <div class="cover" style="display:none;flex-direction:column;align-items:center;justify-content:center;color:#64748b;background:#0f172a;"><span style="font-size:2.2rem;opacity:0.6;">📚</span><span style="font-size:11px;margin-top:6px;">${r.ext}</span></div>
+                <div class="card-info">
+                    <div class="card-title" data-fn="${escAttr(r.full_path)}" onmouseenter="showTip(this.dataset.fn)" onmouseleave="hideTip()">
+                        <span style="font-size:9px; background:#334155; padding:2px 4px; border-radius:4px; margin-right:4px;">${r.ext}</span>${escAttr(cleanName)}
+                    </div>
+                    <div class="card-meta">${sizeStr}</div>
+                    <div class="card-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escAttr(r.path)}">${escAttr(r.path)}</div>
+                    <div style="display:flex; gap:5px; align-items:center; margin-top:4px; flex-wrap:wrap;">
+                        ${tomeBadge}
+                        <button type="button" class="btn" style="padding:3px 7px; font-size:10px; background:#0284c7; color:white; border:none;" data-path="${escAttr(r.full_path)}" data-name="${escAttr(r.filename)}" onclick="event.stopPropagation(); openOrganizeModal(this.dataset.path, this.dataset.name)">🏷️ Scrapper & Classer</button>
+                    </div>
+                </div>
+            </div>`;
+        }
+        return `<div data-path="${escAttr(r.full_path)}" onclick="if(event.target.closest('button,input,a'))return; toggleScrapSelect(this.dataset.path, !scrapSelectedPaths.has(this.dataset.path), event)" style="display:flex; align-items:center; background:#1e293b; padding:10px 14px; border-radius:6px; border-left:4px solid ${r.erotic ? '#ec4899' : '#8b5cf6'}; gap:12px; cursor:pointer; ${isSel ? 'outline:2px solid #ec4899;' : ''}">
+            <input type="checkbox" ${isSel ? 'checked' : ''} data-path="${escAttr(r.full_path)}" onclick="event.stopPropagation(); toggleScrapSelect(this.dataset.path, this.checked, event)" title="Sélectionner" style="width:17px; height:17px; accent-color:#ec4899; cursor:pointer; flex-shrink:0;">
+            <img class="lazy-cover" data-src="${escAttr(thumbUrl)}" alt="" onload="this.classList.add('loaded')" onerror="this.style.display='none'" style="width:42px; height:56px; object-fit:cover; object-position:left center; border-radius:4px; background:#0f172a; flex-shrink:0;">
+            <div style="flex:1; min-width:0;">
+                <div style="font-weight:bold; color:white; font-size:13px;"><span style="font-size:9px; background:#334155; padding:2px 4px; border-radius:4px; margin-right:5px;">${r.ext}</span>${escAttr(cleanName)}</div>
+                <div style="color:#94a3b8; font-size:11px; margin-top:2px; word-break:break-all;">${escAttr(r.path)}</div>
+            </div>
+            <div style="color:#94a3b8; font-size:12px; min-width:60px; text-align:right;">${sizeStr}</div>
+            <button type="button" class="btn" data-path="${escAttr(r.full_path)}" data-cover="${escAttr(coverUrl)}" data-title="${escAttr(cleanName)}" onclick="event.stopPropagation(); openLocalArchivePreview(this.dataset.path, this.dataset.title, this.dataset.cover)" title="Voir en grand et feuilleter" style="padding:5px 8px; font-size:12px; background:#334155; color:#f8fafc; border:none; cursor:zoom-in; flex-shrink:0;">🔍</button>
+            <button type="button" class="btn" style="padding:5px 10px; font-size:11px; background:#0284c7; color:white; border:none;" data-path="${escAttr(r.full_path)}" data-name="${escAttr(r.filename)}" onclick="event.stopPropagation(); openOrganizeModal(this.dataset.path, this.dataset.name)">🏷️ Scrapper & Classer</button>
+        </div>`;
+    }
+
+    const _scrapSentinelObserver = ('IntersectionObserver' in window) ? new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                _appendMoreScrapItems();
+            }
+        });
+    }, { rootMargin: '400px 0px', threshold: 0.01 }) : null;
+
+    function _observeScrapSentinel() {
+        if (!_scrapSentinelObserver) return;
+        _scrapSentinelObserver.disconnect();
+        const sentinel = document.getElementById('scrap-lazy-sentinel');
+        if (sentinel) _scrapSentinelObserver.observe(sentinel);
+    }
+
+    function _appendMoreScrapItems() {
+        const container = document.getElementById('scrap-items-container');
+        if (!container || scrapRenderLimit >= _scrapSortedFiltered.length) return;
+        const isGrid = scrapViewMode === 'grid';
+        const nextItems = _scrapSortedFiltered.slice(scrapRenderLimit, scrapRenderLimit + SCRAP_PAGE_SIZE);
+        scrapRenderLimit += nextItems.length;
+        container.insertAdjacentHTML('beforeend', nextItems.map(r => _buildScrapItemHtml(r, isGrid)).join(''));
+        observeLazyImages(container);
+        const sentinel = document.getElementById('scrap-lazy-sentinel');
+        if (sentinel) {
+            if (scrapRenderLimit >= _scrapSortedFiltered.length) {
+                sentinel.remove();
+            } else {
+                sentinel.innerHTML = `⏳ Chargement progressif (${scrapRenderLimit} / ${_scrapSortedFiltered.length})... <button type="button" class="btn" onclick="showAllScrapItems()" style="margin-left:10px; padding:3px 9px; font-size:11px; background:#334155; color:#e2e8f0; border:none;">Tout afficher</button>`;
+            }
+        }
+    }
+
+    function showAllScrapItems() {
+        scrapRenderLimit = _scrapSortedFiltered.length || SCRAP_PAGE_SIZE;
+        renderUnscrapedBds();
     }
 
     async function _inspectSide(path) {
@@ -4130,25 +4500,59 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
         setComparePage(sideIdx, side.page + delta);
     }
 
+    function _removePathFromScrapAndGetNext(removedPath) {
+        const remLow = (removedPath || '').toLowerCase();
+        const filtered = window._scrapFilteredPaths || [];
+        const curIdx = filtered.findIndex(p => (p || '').toLowerCase() === remLow);
+        const nextPath = (curIdx !== -1 && curIdx + 1 < filtered.length)
+            ? filtered[curIdx + 1]
+            : (filtered.find(p => (p || '').toLowerCase() !== remLow) || null);
+
+        lastUnscrapedItems = (lastUnscrapedItems || []).filter(it => (it.full_path || '').toLowerCase() !== remLow);
+        for (const p of Array.from(scrapSelectedPaths)) {
+            if ((p || '').toLowerCase() === remLow) scrapSelectedPaths.delete(p);
+        }
+        if (currentView === 'everything') {
+            executeLocalSearch();
+        } else if (currentView === 'scrap') {
+            const sy = window.scrollY;
+            renderUnscrapedBds();
+            window.scrollTo(0, sy);
+        }
+        return nextPath
+            ? (lastUnscrapedItems.find(it => (it.full_path || '').toLowerCase() === nextPath.toLowerCase()) || null)
+            : null;
+    }
+
     async function deleteComparedFile(sideIdx) {
         const side = compareSides[sideIdx];
         if (!side || side.type !== 'local' || !side.info || !side.info.path) return;
         const choice = await customConfirm(`Supprimer définitivement ce fichier doublon ?\n\n<b>${escAttr(side.info.filename)}</b>\n<span style="font-size:12px;color:#94a3b8;">${escAttr(side.info.path)}</span>`);
         if (choice !== 'continue') return;
+        const deletedPath = side.info.path;
         const r = await fetch('/api/delete_local_file', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ path: side.info.path })
+            body: JSON.stringify({ path: deletedPath })
         });
         const res = await r.json();
         if (res.status === 'ok') {
             showToast('🗑️ Fichier supprimé !', 'success');
             closeModal('compare-modal');
+            const nextItem = _removePathFromScrapAndGetNext(deletedPath);
             if (document.getElementById('duplicates-modal').style.display === 'flex') {
                 loadLocalDuplicates();
             }
             if (document.getElementById('organize-modal').style.display === 'flex') {
-                checkOrganizeDuplicates();
+                if (deletedPath.toLowerCase() === (currentOrganizeSource || '').toLowerCase()) {
+                    if (currentView === 'scrap' && nextItem) {
+                        openOrganizeModal(nextItem.full_path, nextItem.filename);
+                    } else {
+                        closeModal('organize-modal');
+                    }
+                } else {
+                    checkOrganizeDuplicates();
+                }
             }
         } else {
             showToast(`❌ ${res.error || 'Erreur suppression'}`, 'error');
@@ -4543,26 +4947,8 @@ input[type="date"], input[type="text"], input[type="number"] {padding:6px 10px;b
             const res = await r.json();
             if (res.status === 'ok') {
                 showToast(`✅ Classé dans ${res.target_path}`, 'success');
-                const movedLow = (currentOrganizeSource || '').toLowerCase();
-                const filtered = window._scrapFilteredPaths || [];
-                const curIdx = filtered.findIndex(p => (p || '').toLowerCase() === movedLow);
-                const nextPath = (curIdx !== -1 && curIdx + 1 < filtered.length)
-                    ? filtered[curIdx + 1]
-                    : (filtered.find(p => (p || '').toLowerCase() !== movedLow) || null);
-
-                lastUnscrapedItems = (lastUnscrapedItems || []).filter(it => (it.full_path || '').toLowerCase() !== movedLow);
-                scrapSelectedPaths.delete(currentOrganizeSource);
-                if (currentView === 'everything') executeLocalSearch();
-                else if (currentView === 'scrap') {
-                    const sy = window.scrollY;
-                    renderUnscrapedBds();
-                    window.scrollTo(0, sy);
-                }
-
-                const nextItem = (goNext && nextPath)
-                    ? lastUnscrapedItems.find(it => (it.full_path || '').toLowerCase() === nextPath.toLowerCase())
-                    : null;
-                if (nextItem) {
+                const nextItem = _removePathFromScrapAndGetNext(currentOrganizeSource);
+                if (goNext && nextItem) {
                     openOrganizeModal(nextItem.full_path, nextItem.filename);
                 } else {
                     closeModal('organize-modal');
@@ -4807,6 +5193,9 @@ async def toggle_scrap_erotic_api(request: Request):
     return {"status": "ok", "count": len(paths), "erotic": erotic}
 
 
+_erotic_state_lock = threading.Lock()
+
+
 @app.post("/api/scrap/convert_cbz")
 async def convert_scrap_cbz_api(request: Request):
     data = await request.json()
@@ -4826,8 +5215,6 @@ async def convert_scrap_cbz_api(request: Request):
         converted = []
         skipped = []
         errors = []
-        marked, unmarked = _load_erotic_state()
-        erotic_changed = False
         for target in paths:
             if not any(target.lower().startswith(r.lower()) for r in allowed_roots):
                 errors.append({"path": target, "error": "Chemin hors des dossiers BD autorisés"})
@@ -4836,7 +5223,16 @@ async def convert_scrap_cbz_api(request: Request):
                 res = convert_cbr_to_cbz_inplace(target)
                 if res.get("status") == "ok":
                     converted.append(res)
-                    old_low = target.lower()
+                else:
+                    skipped.append(target)
+            except Exception as ex:
+                errors.append({"path": target, "error": str(ex)})
+        if converted:
+            with _erotic_state_lock:
+                marked, unmarked = _load_erotic_state()
+                erotic_changed = False
+                for res in converted:
+                    old_low = res["old_path"].lower()
                     new_low = res["new_path"].lower()
                     if old_low in marked:
                         marked.discard(old_low)
@@ -4846,12 +5242,8 @@ async def convert_scrap_cbz_api(request: Request):
                         unmarked.discard(old_low)
                         unmarked.add(new_low)
                         erotic_changed = True
-                else:
-                    skipped.append(target)
-            except Exception as ex:
-                errors.append({"path": target, "error": str(ex)})
-        if erotic_changed:
-            _save_erotic_state(marked, unmarked)
+                if erotic_changed:
+                    _save_erotic_state(marked, unmarked)
         return {"status": "ok", "converted": converted, "skipped": skipped, "errors": errors}
 
     return await asyncio.to_thread(_run_batch)
@@ -5189,38 +5581,42 @@ def _is_valid_archive_image(name: str) -> bool:
         return False
     return os.path.splitext(base)[1].lower() in _LOCAL_COVER_IMG_EXTS
 
+_cover_7z_semaphore = threading.Semaphore(2)
+
+
 def _extract_with_7z(seven_zip: str, abs_path: str):
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    proc = subprocess.run(
-        [seven_zip, "l", "-slt", "-sccUTF-8", abs_path],
-        capture_output=True,
-        timeout=15,
-        creationflags=flags,
-    )
-    if proc.returncode != 0:
-        return None
-    listing = proc.stdout.decode("utf-8", errors="replace")
-    sep_idx = listing.find("----------")
-    if sep_idx == -1:
-        return None
-    entries = []
-    for line in listing[sep_idx:].splitlines():
-        if line.startswith("Path = "):
-            entry = line[7:].strip()
-            if _is_valid_archive_image(entry):
-                entries.append(entry)
-    if not entries:
-        return None
-    entries.sort(key=_natural_sort_key)
-    ext_proc = subprocess.run(
-        [seven_zip, "e", "-so", "-sccUTF-8", abs_path, entries[0]],
-        capture_output=True,
-        timeout=15,
-        creationflags=flags,
-    )
-    if ext_proc.returncode != 0 or not ext_proc.stdout:
-        return None
-    return ext_proc.stdout
+    with _cover_7z_semaphore:
+        proc = subprocess.run(
+            [seven_zip, "l", "-slt", "-sccUTF-8", abs_path],
+            capture_output=True,
+            timeout=15,
+            creationflags=flags,
+        )
+        if proc.returncode != 0:
+            return None
+        listing = proc.stdout.decode("utf-8", errors="replace")
+        sep_idx = listing.find("----------")
+        if sep_idx == -1:
+            return None
+        entries = []
+        for line in listing[sep_idx:].splitlines():
+            if line.startswith("Path = "):
+                entry = line[7:].strip()
+                if _is_valid_archive_image(entry):
+                    entries.append(entry)
+        if not entries:
+            return None
+        entries.sort(key=_natural_sort_key)
+        ext_proc = subprocess.run(
+            [seven_zip, "e", "-so", "-sccUTF-8", abs_path, entries[0]],
+            capture_output=True,
+            timeout=15,
+            creationflags=flags,
+        )
+        if ext_proc.returncode != 0 or not ext_proc.stdout:
+            return None
+        return ext_proc.stdout
 
 def _extract_local_cover_sync(abs_path: str, cache_file: str):
     if os.path.isfile(cache_file):
@@ -5253,8 +5649,35 @@ def _extract_local_cover_sync(abs_path: str, cache_file: str):
             f.write(data)
     return data
 
+def _make_cover_thumb_sync(abs_path: str, cache_file: str, thumb_file: str):
+    if os.path.isfile(thumb_file):
+        with open(thumb_file, "rb") as f:
+            return f.read(), "image/jpeg"
+    data = _extract_local_cover_sync(abs_path, cache_file)
+    if not data:
+        return None, None
+    try:
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as im:
+            if im.mode not in ("RGB", "L"):
+                im = im.convert("RGB")
+            elif im.mode == "L":
+                im = im.convert("RGB")
+            im.thumbnail((400, 600), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=82, optimize=True)
+            thumb_bytes = buf.getvalue()
+        os.makedirs(os.path.dirname(thumb_file), exist_ok=True)
+        with open(thumb_file, "wb") as f:
+            f.write(thumb_bytes)
+        return thumb_bytes, "image/jpeg"
+    except Exception:
+        return data, _guess_image_mime(data)
+
+
 @app.get("/api/local_cover")
-async def get_local_cover(path: str = ""):
+async def get_local_cover(path: str = "", thumb: int = 0):
     if not path:
         return Response(status_code=400)
 
@@ -5292,7 +5715,22 @@ async def get_local_cover(path: str = ""):
     stat = os.stat(abs_path)
     key_raw = f"{os.path.normcase(abs_path)}|{stat.st_mtime_ns}|{stat.st_size}"
     cache_hash = hashlib.md5(key_raw.encode("utf-8")).hexdigest()
-    cache_file = os.path.join(PROJECT_DIR, "thumbs", "local_cache", f"{cache_hash}.bin")
+    cache_dir = os.path.join(PROJECT_DIR, "thumbs", "local_cache")
+    cache_file = os.path.join(cache_dir, f"{cache_hash}.bin")
+
+    if thumb:
+        thumb_file = os.path.join(cache_dir, f"{cache_hash}_t400.jpg")
+        try:
+            data, mime = await asyncio.to_thread(_make_cover_thumb_sync, abs_path, cache_file, thumb_file)
+        except Exception:
+            return Response(status_code=404)
+        if not data:
+            return Response(status_code=404)
+        return Response(
+            content=data,
+            media_type=mime,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     try:
         data = await asyncio.to_thread(_extract_local_cover_sync, abs_path, cache_file)

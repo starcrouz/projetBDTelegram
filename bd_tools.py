@@ -114,13 +114,12 @@ def _parse_comicinfo_xml(xml_bytes: bytes) -> dict:
         return {}
 
 
-def inspect_archive(abs_path: str) -> dict:
-    """Retourne les infos d'une archive BD locale (taille, nb de pages, liste des pages, ComicInfo)."""
-    if not os.path.isfile(abs_path):
-        raise FileNotFoundError(abs_path)
+from functools import lru_cache
 
+
+@lru_cache(maxsize=64)
+def _inspect_archive_cached(norm_path: str, mtime_ns: int, size_bytes: int, abs_path: str) -> dict:
     ext = os.path.splitext(abs_path)[1].lower()
-    size_bytes = os.path.getsize(abs_path)
     pages = []
     comicinfo = {}
 
@@ -139,23 +138,31 @@ def inspect_archive(abs_path: str) -> dict:
     elif ext in (".cbr", ".rar"):
         seven_zip = find_7z_exe()
         if seven_zip:
-            pages = _list_7z_entries(seven_zip, abs_path)
-            # Vérifier si un ComicInfo.xml est présent dans le CBR/RAR
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             try:
                 proc = subprocess.run(
                     [seven_zip, "l", "-slt", "-sccUTF-8", abs_path],
                     capture_output=True,
-                    timeout=15,
+                    timeout=20,
                     creationflags=flags,
                 )
                 if proc.returncode == 0:
-                    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
-                        if line.startswith("Path = ") and os.path.basename(line[7:].strip()).lower() == "comicinfo.xml":
-                            ci_bytes = _extract_7z_entry(seven_zip, abs_path, line[7:].strip())
-                            if ci_bytes:
-                                comicinfo = _parse_comicinfo_xml(ci_bytes)
-                            break
+                    listing = proc.stdout.decode("utf-8", errors="replace")
+                    sep_idx = listing.find("----------")
+                    ci_entry = None
+                    if sep_idx != -1:
+                        for line in listing[sep_idx:].splitlines():
+                            if line.startswith("Path = "):
+                                entry = line[7:].strip()
+                                if _is_valid_image(entry):
+                                    pages.append(entry)
+                                elif not ci_entry and os.path.basename(entry).lower() == "comicinfo.xml":
+                                    ci_entry = entry
+                        pages.sort(key=_natural_sort_key)
+                    if ci_entry:
+                        ci_bytes = _extract_7z_entry(seven_zip, abs_path, ci_entry)
+                        if ci_bytes:
+                            comicinfo = _parse_comicinfo_xml(ci_bytes)
             except Exception:
                 pass
 
@@ -170,6 +177,14 @@ def inspect_archive(abs_path: str) -> dict:
         "comicinfo": comicinfo,
         "parsed": parse_bd_metadata(os.path.basename(abs_path)),
     }
+
+
+def inspect_archive(abs_path: str) -> dict:
+    """Retourne les infos d'une archive BD locale (taille, nb de pages, liste des pages, ComicInfo)."""
+    if not os.path.isfile(abs_path):
+        raise FileNotFoundError(abs_path)
+    st = os.stat(abs_path)
+    return _inspect_archive_cached(os.path.normcase(abs_path), st.st_mtime_ns, st.st_size, abs_path)
 
 
 def extract_archive_page(abs_path: str, page_index: int) -> bytes | None:
@@ -377,7 +392,14 @@ def find_unscraped_bds(everything_url: str, search_paths: list, library_root: st
         try:
             resp = requests.get(
                 everything_url,
-                params={"s": ev_query, "json": 1, "count": limit, "path_column": 1, "size_column": 1},
+                params={
+                    "s": ev_query,
+                    "json": 1,
+                    "count": limit,
+                    "path_column": 1,
+                    "size_column": 1,
+                    "date_modified_column": 1,
+                },
                 timeout=10,
             )
             resp.raise_for_status()
@@ -402,11 +424,21 @@ def find_unscraped_bds(everything_url: str, search_paths: list, library_root: st
                         size_val = os.path.getsize(full_path)
                     except Exception:
                         pass
+                mtime = 0.0
+                dm_raw = r.get("date_modified")
+                if dm_raw:
+                    try:
+                        dm_int = int(dm_raw)
+                        if dm_int > 116444736000000000:
+                            mtime = round((dm_int / 10_000_000) - 11644473600, 3)
+                    except (ValueError, TypeError):
+                        pass
                 items.append({
                     "filename": name,
                     "path": path,
                     "full_path": full_path,
                     "size": size_val,
+                    "mtime": mtime,
                     "ext": ext,
                     "parsed": parse_bd_metadata(name),
                 })
@@ -1001,39 +1033,62 @@ def _inject_comicinfo_cbz(cbz_path: str, xml_bytes: bytes):
     os.replace(tmp_path, cbz_path)
 
 
+import threading
+
+_hdd_io_lock = threading.Lock()
+_CONV_TMP_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_tmp_conv")
+
+
 def _convert_cbr_to_cbz(source_path: str, dest_cbz_path: str, xml_bytes: bytes = None):
     import tempfile
     seven_zip = find_7z_exe()
     if not seven_zip:
         raise RuntimeError("7z introuvable pour convertir le CBR en CBZ")
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    with tempfile.TemporaryDirectory() as tmpdir:
-        proc = subprocess.run(
-            [seven_zip, "x", "-sccUTF-8", "-y", source_path, f"-o{tmpdir}"],
-            capture_output=True,
-            timeout=120,
-            creationflags=flags,
-        )
+    os.makedirs(_CONV_TMP_ROOT, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=_CONV_TMP_ROOT) as tmpdir:
+        extract_dir = os.path.join(tmpdir, "ext")
+        os.makedirs(extract_dir, exist_ok=True)
+        with _hdd_io_lock:
+            proc = subprocess.run(
+                [seven_zip, "x", "-sccUTF-8", "-y", source_path, f"-o{extract_dir}"],
+                capture_output=True,
+                timeout=300,
+                creationflags=flags,
+            )
         if proc.returncode != 0:
             raise RuntimeError("Échec extraction CBR avec 7z")
-        tmp_cbz = dest_cbz_path + ".tmp_conv"
         all_files = []
-        for root_dir, _, files in os.walk(tmpdir):
+        for root_dir, _, files in os.walk(extract_dir):
             for fn in files:
                 if xml_bytes is not None and fn.lower() == "comicinfo.xml":
                     continue
                 full = os.path.join(root_dir, fn)
-                rel = os.path.relpath(full, tmpdir)
+                rel = os.path.relpath(full, extract_dir)
                 all_files.append((rel, full))
         all_files.sort(key=lambda x: _natural_sort_key(x[0]))
-        with zipfile.ZipFile(tmp_cbz, "w") as zout:
+        # Construire le CBZ sur le SSD local (%TEMP%) pour éviter les petites écritures aléatoires sur HDD/SMR
+        local_cbz = os.path.join(tmpdir, "output.cbz")
+        with zipfile.ZipFile(local_cbz, "w") as zout:
             for rel, full in all_files:
                 ext = os.path.splitext(rel)[1].lower()
                 ctype = zipfile.ZIP_STORED if ext in _COMPRESSED_EXTS else zipfile.ZIP_DEFLATED
                 zout.write(full, arcname=rel, compress_type=ctype)
             if xml_bytes:
                 zout.writestr("ComicInfo.xml", xml_bytes, compress_type=zipfile.ZIP_DEFLATED)
-        os.replace(tmp_cbz, dest_cbz_path)
+        # Transfert séquentiel unique vers la destination finale (sérialisé pour éviter la contention sur HDD/SMR)
+        dest_tmp = dest_cbz_path + ".tmp_conv"
+        try:
+            with _hdd_io_lock:
+                shutil.copyfile(local_cbz, dest_tmp)
+                os.replace(dest_tmp, dest_cbz_path)
+        except Exception:
+            if os.path.exists(dest_tmp):
+                try:
+                    os.remove(dest_tmp)
+                except OSError:
+                    pass
+            raise
 
 
 def convert_cbr_to_cbz_inplace(source_path: str) -> dict:
@@ -1046,11 +1101,16 @@ def convert_cbr_to_cbz_inplace(source_path: str) -> dict:
     if ext not in (".cbr", ".rar"):
         return {"status": "skipped", "old_path": source_path, "new_path": source_path}
     dest_cbz = os.path.splitext(source_path)[0] + ".cbz"
-    _convert_cbr_to_cbz(source_path, dest_cbz, xml_bytes=None)
-    if not os.path.isfile(dest_cbz) or os.path.getsize(dest_cbz) == 0:
-        raise RuntimeError("Le fichier CBZ généré est vide ou absent")
-    if os.path.abspath(dest_cbz).lower() != os.path.abspath(source_path).lower():
-        os.remove(source_path)
+    # Fast-path : si le .cbr est en réalité déjà une archive ZIP, simple renommage instantané
+    if zipfile.is_zipfile(source_path):
+        with _hdd_io_lock:
+            os.replace(source_path, dest_cbz)
+    else:
+        _convert_cbr_to_cbz(source_path, dest_cbz, xml_bytes=None)
+        if not os.path.isfile(dest_cbz) or os.path.getsize(dest_cbz) == 0:
+            raise RuntimeError("Le fichier CBZ généré est vide ou absent")
+        if os.path.abspath(dest_cbz).lower() != os.path.abspath(source_path).lower():
+            os.remove(source_path)
     return {
         "status": "ok",
         "old_path": source_path,
